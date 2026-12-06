@@ -189,6 +189,40 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(repeat_status, 404)
         self.assertEqual(repeat_body, {"error": "not found"})
 
+    def test_delete_completed_todos(self) -> None:
+        empty_status, empty_body, _ = self._request("DELETE", "/api/todos/completed")
+        self.assertEqual(empty_status, 200)
+        self.assertEqual(empty_body, {"deleted": 0})
+
+        _, active, _ = self._request("POST", "/api/todos", payload={"title": "Active"})
+        _, done_one, _ = self._request("POST", "/api/todos", payload={"title": "Done 1"})
+        _, done_two, _ = self._request("POST", "/api/todos", payload={"title": "Done 2"})
+
+        self._request("PATCH", f"/api/todos/{done_one['id']}", payload={"completed": True})
+        self._request("PATCH", f"/api/todos/{done_two['id']}", payload={"completed": True})
+
+        clear_status, clear_body, _ = self._request("DELETE", "/api/todos/completed")
+        self.assertEqual(clear_status, 200)
+        self.assertEqual(clear_body, {"deleted": 2})
+
+        _, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual([item["id"] for item in list_body["items"]], [active["id"]])
+
+        second_clear_status, second_clear_body, _ = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(second_clear_status, 200)
+        self.assertEqual(second_clear_body, {"deleted": 0})
+
+    def test_index_contains_clear_completed_button(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn("Clear completed", html)
+        self.assertIn("/api/todos/completed", html)
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),
