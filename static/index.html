@@ -13,7 +13,7 @@
         <p class="todo-subtitle">Track tasks with persistent storage.</p>
       </header>
 
-      <form id="todo-form" class="todo-form" novalidate>
+      <form id="todo-form" class="todo-form" novalidate autocomplete="off">
         <label class="sr-only" for="todo-input">New todo title</label>
         <input
           id="todo-input"
@@ -36,6 +36,44 @@
         <button id="todo-submit" type="submit">Add</button>
       </form>
 
+      <div class="todo-controls">
+        <label class="sr-only" for="todo-search">Search todos</label>
+        <input
+          id="todo-search"
+          class="todo-search"
+          type="search"
+          name="search"
+          placeholder="Search todos (press /)"
+          aria-label="Search todos"
+        />
+        <div class="filter-group" role="group" aria-label="Filter todos">
+          <button
+            type="button"
+            class="filter-btn is-active"
+            data-filter="all"
+            aria-pressed="true"
+          >
+            All
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            data-filter="active"
+            aria-pressed="false"
+          >
+            Active
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            data-filter="completed"
+            aria-pressed="false"
+          >
+            Completed
+          </button>
+        </div>
+      </div>
+
       <div
         id="status-message"
         class="status-message"
@@ -43,7 +81,7 @@
         hidden
       ></div>
 
-      <p id="empty-state" class="empty-state" hidden>
+      <p id="empty-state" class="empty-state" aria-live="polite" hidden>
         No todos yet. Add one above!
       </p>
 

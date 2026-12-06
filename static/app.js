@@ -3,6 +3,8 @@
   const input = document.getElementById("todo-input");
   const prioritySelect = document.getElementById("todo-priority");
   const submitButton = document.getElementById("todo-submit");
+  const searchInput = document.getElementById("todo-search");
+  const filterButtons = Array.from(document.querySelectorAll(".filter-btn"));
   const statusMessage = document.getElementById("status-message");
   const emptyState = document.getElementById("empty-state");
   const todoList = document.getElementById("todo-list");
@@ -17,6 +19,7 @@
   };
 
   let todos = [];
+  let activeFilter = "all";
   let isSubmitting = false;
   let isTogglingAll = false;
   let isClearingCompleted = false;
@@ -48,6 +51,84 @@
     statusMessage.textContent = "";
     statusMessage.className = "status-message";
     statusMessage.hidden = true;
+  }
+
+  function isEditableTarget(target) {
+    if (!target || typeof target.tagName !== "string") {
+      return false;
+    }
+    if (target.isContentEditable) {
+      return true;
+    }
+    const tagName = target.tagName.toUpperCase();
+    if (tagName === "TEXTAREA" || tagName === "SELECT") {
+      return true;
+    }
+    if (tagName === "INPUT") {
+      const type = (target.getAttribute("type") || "text").toLowerCase();
+      return (
+        type !== "checkbox" &&
+        type !== "radio" &&
+        type !== "button" &&
+        type !== "submit" &&
+        type !== "reset"
+      );
+    }
+    return (
+      typeof target.closest === "function" &&
+      Boolean(target.closest("[contenteditable=''], [contenteditable='true']"))
+    );
+  }
+
+  function getFilteredTodos(items) {
+    const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    return items.filter((todo) => {
+      const isCompleted = Boolean(todo && todo.completed);
+      if (activeFilter === "active" && isCompleted) {
+        return false;
+      }
+      if (activeFilter === "completed" && !isCompleted) {
+        return false;
+      }
+      if (query) {
+        const title = String((todo && todo.title) || "").toLowerCase();
+        if (!title.includes(query)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  function getEmptyStateMessage(totalCount, filteredCount) {
+    if (filteredCount > 0) {
+      return "";
+    }
+    if (totalCount === 0) {
+      return "No todos yet. Add one above!";
+    }
+    const rawQuery = searchInput ? searchInput.value.trim() : "";
+    if (rawQuery && activeFilter !== "all") {
+      return `No ${activeFilter} todos match "${rawQuery}". Clear the search or switch filters to see other todos.`;
+    }
+    if (rawQuery) {
+      return `No todos match "${rawQuery}". Try a different search or clear it.`;
+    }
+    if (activeFilter === "active") {
+      return "No active todos. Switch to All to see completed todos.";
+    }
+    if (activeFilter === "completed") {
+      return "No completed todos yet. Switch to All to see active todos.";
+    }
+    return "No todos match the current filter.";
+  }
+
+  function updateFilterButtons() {
+    for (const button of filterButtons) {
+      const isSelected = button.dataset.filter === activeFilter;
+      button.classList.toggle("is-active", isSelected);
+      button.setAttribute("aria-pressed", String(isSelected));
+    }
   }
 
   async function parseResponseBody(response) {
@@ -327,7 +408,7 @@
           );
 
           isClosed = true;
-          if (item.isConnected) {
+          if (item.isConnected && getFilteredTodos([todo]).length > 0) {
             renderViewMode();
             updateCompletedSummary();
           } else {
@@ -404,9 +485,14 @@
 
   function renderTodos() {
     todoList.textContent = "";
-    emptyState.hidden = todos.length > 0;
+    const filteredTodos = getFilteredTodos(todos);
+    emptyState.textContent = getEmptyStateMessage(
+      todos.length,
+      filteredTodos.length
+    );
+    emptyState.hidden = filteredTodos.length > 0;
 
-    for (const todo of todos) {
+    for (const todo of filteredTodos) {
       todoList.appendChild(createTodoElement(todo));
     }
     updateCompletedSummary();
@@ -429,8 +515,7 @@
     }
   }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  async function submitTodo() {
     if (isSubmitting) {
       return;
     }
@@ -475,7 +560,64 @@
         prioritySelect.disabled = false;
       }
     }
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitTodo();
   });
+
+  input.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Enter" &&
+      !event.isComposing &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      submitTodo();
+    }
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      renderTodos();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key !== "/" ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (
+        isEditableTarget(event.target) ||
+        isEditableTarget(document.activeElement)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInput.focus();
+    });
+  }
+
+  for (const button of filterButtons) {
+    button.addEventListener("click", () => {
+      const nextFilter = button.dataset.filter || "all";
+      if (nextFilter === activeFilter) {
+        return;
+      }
+      activeFilter = nextFilter;
+      updateFilterButtons();
+      renderTodos();
+    });
+  }
 
   if (toggleAllButton) {
     toggleAllButton.addEventListener("click", async () => {
