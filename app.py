@@ -3,12 +3,22 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 import todo_store
 
 _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
+_TODO_ITEM_PATH_RE = re.compile(r"^/api/todos/([0-9]+)$")
+
+
+def _parse_non_empty_title(raw_title: Any) -> Optional[str]:
+    """Return a stripped non-empty title string, or None if invalid."""
+    if not isinstance(raw_title, str):
+        return None
+    title = raw_title.strip()
+    return title if title else None
 
 
 def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
@@ -84,18 +94,48 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
-        raw_title = payload.get("title")
-        if not isinstance(raw_title, str):
-            self._send_json(400, {"error": "title is required"})
-            return
-
-        title = raw_title.strip()
-        if not title:
+        title = _parse_non_empty_title(payload.get("title"))
+        if title is None:
             self._send_json(400, {"error": "title is required"})
             return
 
         todo = todo_store.create_todo(title)
         self._send_json(201, todo)
+
+    def _handle_update_todo(self, todo_id: int) -> None:
+        """Validate input and update an existing todo item."""
+        payload, error = self._read_json_body()
+        if error is not None or payload is None:
+            self._send_json(400, {"error": error or "invalid json"})
+            return
+
+        has_title = "title" in payload
+        has_completed = "completed" in payload
+        if not has_title and not has_completed:
+            self._send_json(400, {"error": "at least one of title or completed is required"})
+            return
+
+        title: Optional[str] = None
+        if has_title:
+            title = _parse_non_empty_title(payload["title"])
+            if title is None:
+                self._send_json(400, {"error": "title must be a non-empty string"})
+                return
+
+        completed: Optional[bool] = None
+        if has_completed:
+            raw_completed = payload["completed"]
+            if not isinstance(raw_completed, bool):
+                self._send_json(400, {"error": "completed must be a boolean"})
+                return
+            completed = raw_completed
+
+        todo = todo_store.update_todo(todo_id, title=title, completed=completed)
+        if todo is None:
+            self._send_json(404, {"error": "not found"})
+            return
+
+        self._send_json(200, todo)
 
     def do_GET(self) -> None:
         """Handle GET requests."""
@@ -118,6 +158,15 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/todos":
             self._handle_create_todo()
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def do_PATCH(self) -> None:
+        """Handle PATCH requests."""
+        path = urlparse(self.path).path
+        match = _TODO_ITEM_PATH_RE.fullmatch(path)
+        if match is not None:
+            self._handle_update_todo(int(match.group(1)))
             return
         self._send_json(404, {"error": "not found"})
 
