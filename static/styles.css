@@ -116,7 +116,8 @@ body {
   margin-top: 1rem;
 }
 
-.todo-search {
+.todo-search,
+.todo-search-input {
   flex: 1 1 12rem;
   min-width: 0;
   padding: 0.5rem 0.75rem;
@@ -128,7 +129,8 @@ body {
   border-radius: 8px;
 }
 
-.todo-search:focus {
+.todo-search:focus,
+.todo-search-input:focus {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
   border-color: var(--primary);

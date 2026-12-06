@@ -108,10 +108,9 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertEqual(data, {"status": "ok"})
 
     def test_index_page_includes_filters_and_counter(self) -> None:
-        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
-            status = resp.status
-            content_type = resp.headers.get("Content-Type", "")
-            html = resp.read().decode("utf-8")
+        status, headers, body = self._request("GET", "/")
+        content_type = headers.get("Content-Type", "")
+        html = body.decode("utf-8")
 
         self.assertEqual(status, 200)
         self.assertEqual(content_type, "text/html; charset=utf-8")
@@ -441,6 +440,19 @@ class TodoAppServerTests(unittest.TestCase):
 
         self.assertIn("/api/todos/completed", js)
 
+    def test_index_contains_search_input(self) -> None:
+        status, _, html_bytes = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
+
+        self.assertIn('id="todo-search-input"', html)
+
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn("/api/todos?q=", js)
+
     def test_toggle_all_todos(self) -> None:
         empty_status, empty_body = self._request_json(
             "POST",
@@ -498,18 +510,23 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertIn("/api/todos/toggle-all", js)
 
     def test_index_contains_keyboard_shortcuts_and_empty_filter_state(self) -> None:
-        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
-            self.assertEqual(resp.status, 200)
-            html = resp.read().decode("utf-8")
+        status, _, html_bytes = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
 
         self.assertIn('id="todo-search"', html)
         self.assertIn('data-filter="all"', html)
         self.assertIn('data-filter="active"', html)
         self.assertIn('data-filter="completed"', html)
         self.assertIn('id="empty-state"', html)
-        self.assertIn('event.key !== "/"', html)
-        self.assertIn('event.key === "Enter"', html)
-        self.assertIn("getEmptyStateMessage", html)
+
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn('event.key !== "/"', js)
+        self.assertIn('event.key === "Enter"', js)
+        self.assertIn("getEmptyStateMessage", js)
 
     def test_index_contains_priority_selector_and_badges(self) -> None:
         status, _, html_bytes = self._request("GET", "/")
@@ -556,6 +573,48 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertIn(".todo-edit-btn", css)
         self.assertIn(".todo-edit-input", css)
         self.assertIn(".todo-inline-error", css)
+
+    def test_list_todos_search_query(self) -> None:
+        _, milk_one = self._request_json("POST", "/api/todos", payload={"title": "Buy Milk"})
+        _, walk_dog = self._request_json("POST", "/api/todos", payload={"title": "Walk dog"})
+        _, milk_two = self._request_json("POST", "/api/todos", payload={"title": "almond milk"})
+        _, percent_item = self._request_json("POST", "/api/todos", payload={"title": "100% effort"})
+
+        status, body = self._request_json("GET", "/api/todos?q=milk")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [item["id"] for item in body["items"]],
+            [milk_two["id"], milk_one["id"]],
+        )
+
+        upper_status, upper_body = self._request_json("GET", "/api/todos?q=MILK")
+        self.assertEqual(upper_status, 200)
+        self.assertEqual(
+            [item["id"] for item in upper_body["items"]],
+            [milk_two["id"], milk_one["id"]],
+        )
+
+        empty_q_status, empty_q_body = self._request_json("GET", "/api/todos?q=")
+        self.assertEqual(empty_q_status, 200)
+        self.assertEqual(
+            [item["id"] for item in empty_q_body["items"]],
+            [percent_item["id"], milk_two["id"], walk_dog["id"], milk_one["id"]],
+        )
+
+        blank_q_status, blank_q_body = self._request_json("GET", "/api/todos?q=%20%20")
+        self.assertEqual(blank_q_status, 200)
+        self.assertEqual(
+            [item["id"] for item in blank_q_body["items"]],
+            [percent_item["id"], milk_two["id"], walk_dog["id"], milk_one["id"]],
+        )
+
+        none_status, none_body = self._request_json("GET", "/api/todos?q=nonexistent")
+        self.assertEqual(none_status, 200)
+        self.assertEqual(none_body, {"items": []})
+
+        pct_status, pct_body = self._request_json("GET", "/api/todos?q=%25")
+        self.assertEqual(pct_status, 200)
+        self.assertEqual([item["id"] for item in pct_body["items"]], [percent_item["id"]])
 
     def test_post_validation_errors(self) -> None:
         for payload, raw_body in (
