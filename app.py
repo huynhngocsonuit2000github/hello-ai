@@ -13,6 +13,14 @@ _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
 _INDEX_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
 
 
+def _parse_non_empty_title(raw_title: Any) -> Optional[str]:
+    """Return a stripped non-empty title string, or None if invalid."""
+    if not isinstance(raw_title, str):
+        return None
+    title = raw_title.strip()
+    return title if title else None
+
+
 def _parse_todo_id(path: str) -> Optional[int]:
     """Extract an integer todo ID from /api/todos/{id}, or return None."""
     prefix = "/api/todos/"
@@ -123,13 +131,8 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
-        raw_title = payload.get("title")
-        if not isinstance(raw_title, str):
-            self._send_json(400, {"error": "title is required"})
-            return
-
-        title = raw_title.strip()
-        if not title:
+        title = _parse_non_empty_title(payload.get("title"))
+        if title is None:
             self._send_json(400, {"error": "title is required"})
             return
 
@@ -173,16 +176,25 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
+        has_title = "title" in payload
+        has_completed = "completed" in payload
+        has_priority = "priority" in payload
+        if not has_title and not has_completed and not has_priority:
+            self._send_json(
+                400,
+                {"error": "at least one of title, completed, or priority is required"},
+            )
+            return
+
         title: Optional[str] = None
-        if "title" in payload:
-            raw_title = payload["title"]
-            if not isinstance(raw_title, str) or not raw_title.strip():
+        if has_title:
+            title = _parse_non_empty_title(payload["title"])
+            if title is None:
                 self._send_json(400, {"error": "title must be a non-empty string"})
                 return
-            title = raw_title.strip()
 
         completed: Optional[bool] = None
-        if "completed" in payload:
+        if has_completed:
             raw_completed = payload["completed"]
             if not isinstance(raw_completed, bool):
                 self._send_json(400, {"error": "completed must be a boolean"})
@@ -190,17 +202,10 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             completed = raw_completed
 
         priority: Optional[str] = None
-        if "priority" in payload:
+        if has_priority:
             priority = self._validate_priority(payload["priority"])
             if priority is None:
                 return
-
-        if title is None and completed is None and priority is None:
-            self._send_json(
-                400,
-                {"error": "at least one of title, completed, or priority is required"},
-            )
-            return
 
         todo = todo_store.update_todo(
             todo_id,
@@ -221,6 +226,21 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"deleted": True, "id": todo_id})
 
+    def _handle_todo_stats(self) -> None:
+        """Compute and return total, active, and completed todo counts."""
+        todos = todo_store.list_todos()
+        total = len(todos)
+        completed = sum(1 for todo in todos if bool(todo.get("completed")))
+        active = total - completed
+        self._send_json(
+            200,
+            {
+                "total": total,
+                "active": active,
+                "completed": completed,
+            },
+        )
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -237,6 +257,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
                 reverse=True,
             )
             self._send_json(200, {"items": items})
+            return
+        if path == "/api/todos/stats":
+            self._handle_todo_stats()
             return
         self._send_json(404, {"error": "not found"})
 
