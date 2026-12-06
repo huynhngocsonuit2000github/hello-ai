@@ -103,6 +103,19 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         return payload, None
 
+    def _validate_priority(self, raw_priority: Any) -> Optional[str]:
+        """Validate a priority value, sending a 400 JSON error if invalid."""
+        if (
+            not isinstance(raw_priority, str)
+            or raw_priority not in todo_store.VALID_PRIORITIES
+        ):
+            self._send_json(
+                400,
+                {"error": "priority must be one of: low, medium, high"},
+            )
+            return None
+        return raw_priority
+
     def _handle_create_todo(self) -> None:
         """Validate input and create a new todo item."""
         payload, error = self._read_json_body()
@@ -120,7 +133,14 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "title is required"})
             return
 
-        todo = todo_store.create_todo(title)
+        priority = todo_store.DEFAULT_PRIORITY
+        if "priority" in payload:
+            validated_priority = self._validate_priority(payload["priority"])
+            if validated_priority is None:
+                return
+            priority = validated_priority
+
+        todo = todo_store.create_todo(title, priority=priority)
         self._send_json(201, todo)
 
     def _extract_todo_id(self, path: str) -> Optional[int]:
@@ -169,14 +189,25 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
                 return
             completed = raw_completed
 
-        if title is None and completed is None:
+        priority: Optional[str] = None
+        if "priority" in payload:
+            priority = self._validate_priority(payload["priority"])
+            if priority is None:
+                return
+
+        if title is None and completed is None and priority is None:
             self._send_json(
                 400,
-                {"error": "at least one of title or completed is required"},
+                {"error": "at least one of title, completed, or priority is required"},
             )
             return
 
-        todo = todo_store.update_todo(todo_id, title=title, completed=completed)
+        todo = todo_store.update_todo(
+            todo_id,
+            title=title,
+            completed=completed,
+            priority=priority,
+        )
         if todo is None:
             self._send_json(404, {"error": "not found"})
             return
