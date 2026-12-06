@@ -13,6 +13,14 @@ _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
 _INDEX_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
 
 
+def _parse_non_empty_title(raw_title: Any) -> Optional[str]:
+    """Return a stripped non-empty title string, or None if invalid."""
+    if not isinstance(raw_title, str):
+        return None
+    title = raw_title.strip()
+    return title if title else None
+
+
 def _parse_todo_id(path: str) -> Optional[int]:
     """Extract an integer todo ID from /api/todos/{id}, or return None."""
     prefix = "/api/todos/"
@@ -110,13 +118,8 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
-        raw_title = payload.get("title")
-        if not isinstance(raw_title, str):
-            self._send_json(400, {"error": "title is required"})
-            return
-
-        title = raw_title.strip()
-        if not title:
+        title = _parse_non_empty_title(payload.get("title"))
+        if title is None:
             self._send_json(400, {"error": "title is required"})
             return
 
@@ -153,28 +156,26 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
+        has_title = "title" in payload
+        has_completed = "completed" in payload
+        if not has_title and not has_completed:
+            self._send_json(400, {"error": "at least one of title or completed is required"})
+            return
+
         title: Optional[str] = None
-        if "title" in payload:
-            raw_title = payload["title"]
-            if not isinstance(raw_title, str) or not raw_title.strip():
+        if has_title:
+            title = _parse_non_empty_title(payload["title"])
+            if title is None:
                 self._send_json(400, {"error": "title must be a non-empty string"})
                 return
-            title = raw_title.strip()
 
         completed: Optional[bool] = None
-        if "completed" in payload:
+        if has_completed:
             raw_completed = payload["completed"]
             if not isinstance(raw_completed, bool):
                 self._send_json(400, {"error": "completed must be a boolean"})
                 return
             completed = raw_completed
-
-        if title is None and completed is None:
-            self._send_json(
-                400,
-                {"error": "at least one of title or completed is required"},
-            )
-            return
 
         todo = todo_store.update_todo(todo_id, title=title, completed=completed)
         if todo is None:
