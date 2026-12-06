@@ -1,8 +1,34 @@
 """Minimal Python standard-library HTTP server entry point for the Todo application."""
 
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from typing import Any, Dict, Tuple
 from urllib.parse import urlparse
+
+import todo_store
+
+_MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
+    """Return a sort key ordering todos by creation time and id."""
+    raw_created_at = todo.get("created_at")
+    created_at = str(raw_created_at) if raw_created_at is not None else ""
+    normalized = f"{created_at[:-1]}+00:00" if created_at.endswith("Z") else created_at
+    try:
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        created_dt = parsed.astimezone(timezone.utc)
+        has_valid_date = 1
+    except ValueError:
+        created_dt = _MIN_UTC_DATETIME
+        has_valid_date = 0
+
+    raw_id = todo.get("id")
+    todo_id = raw_id if isinstance(raw_id, int) and not isinstance(raw_id, bool) else 0
+    return (has_valid_date, created_dt, created_at, todo_id)
 
 
 class TodoHTTPServer(ThreadingHTTPServer):
@@ -28,6 +54,14 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/health":
             self._send_json(200, {"status": "ok"})
+            return
+        if path == "/api/todos":
+            items = sorted(
+                todo_store.list_todos(),
+                key=_todo_sort_key,
+                reverse=True,
+            )
+            self._send_json(200, {"items": items})
             return
         self._send_json(404, {"error": "not found"})
 
