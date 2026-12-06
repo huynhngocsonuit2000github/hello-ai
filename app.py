@@ -3,12 +3,14 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 import todo_store
 
 _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
+_INDEX_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
 
 
 def _parse_todo_id(path: str) -> Optional[int]:
@@ -51,14 +53,27 @@ class TodoHTTPServer(ThreadingHTTPServer):
 class TodoRequestHandler(BaseHTTPRequestHandler):
     """HTTP request handler for the Todo application."""
 
-    def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
-        """Send a JSON response with the given HTTP status code."""
-        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    def _send_bytes(self, status_code: int, content_type: str, body: bytes) -> None:
+        """Send an HTTP response with the given status code, content type, and body."""
         self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
+        """Send a JSON response with the given HTTP status code."""
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self._send_bytes(status_code, "application/json", body)
+
+    def _send_html_file(self, file_path: Path) -> None:
+        """Read and serve a UTF-8 HTML file with HTTP 200."""
+        try:
+            body = file_path.read_bytes()
+        except OSError:
+            self._send_json(500, {"error": "unable to load page"})
+            return
+        self._send_bytes(200, "text/html; charset=utf-8", body)
 
     def _read_json_body(self) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Read and parse a JSON object from the request body."""
@@ -118,6 +133,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
+        if path == "/":
+            self._send_html_file(_INDEX_HTML_PATH)
+            return
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
