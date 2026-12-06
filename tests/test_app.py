@@ -426,19 +426,86 @@ class TodoAppServerTests(unittest.TestCase):
 
         self.assertIn("/api/todos/completed", js)
 
+    def test_toggle_all_todos(self) -> None:
+        empty_status, empty_body = self._request_json(
+            "POST",
+            "/api/todos/toggle-all",
+        )
+        self.assertEqual(empty_status, 200)
+        self.assertEqual(empty_body, {"updated": 0})
+
+        _, first = self._request_json("POST", "/api/todos", payload={"title": "First"})
+        _, second = self._request_json("POST", "/api/todos", payload={"title": "Second"})
+
+        status1, body1 = self._request_json("POST", "/api/todos/toggle-all")
+        self.assertEqual(status1, 200)
+        self.assertEqual(body1, {"updated": 2})
+
+        _, list1 = self._request_json("GET", "/api/todos")
+        self.assertTrue(all(item["completed"] is True for item in list1["items"]))
+        self._assert_stats(2, 0, 2)
+
+        status2, body2 = self._request_json("POST", "/api/todos/toggle-all")
+        self.assertEqual(status2, 200)
+        self.assertEqual(body2, {"updated": 2})
+
+        _, list2 = self._request_json("GET", "/api/todos")
+        self.assertTrue(all(item["completed"] is False for item in list2["items"]))
+        self._assert_stats(2, 2, 0)
+
+        self._request_json(
+            "PATCH",
+            f"/api/todos/{first['id']}",
+            payload={"completed": True},
+        )
+        status3, body3 = self._request_json("POST", "/api/todos/toggle-all")
+        self.assertEqual(status3, 200)
+        self.assertEqual(body3, {"updated": 1})
+
+        _, list3 = self._request_json("GET", "/api/todos")
+        self.assertEqual(
+            {item["id"]: item["completed"] for item in list3["items"]},
+            {first["id"]: True, second["id"]: True},
+        )
+        self._assert_stats(2, 0, 2)
+
+    def test_index_contains_toggle_all_button(self) -> None:
+        status, _, html_bytes = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
+
+        self.assertIn("Toggle all", html)
+
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn("/api/todos/toggle-all", js)
+
     def test_index_contains_priority_selector_and_badges(self) -> None:
-        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
-            self.assertEqual(resp.status, 200)
-            html = resp.read().decode("utf-8")
+        status, _, html_bytes = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
 
         self.assertIn('<select', html)
         self.assertIn('id="todo-priority"', html)
         self.assertIn('<option value="low">Low</option>', html)
         self.assertIn('<option value="medium" selected>Medium</option>', html)
         self.assertIn('<option value="high">High</option>', html)
-        self.assertIn("priority-badge--low", html)
-        self.assertIn("priority-badge--medium", html)
-        self.assertIn("priority-badge--high", html)
+
+        css_status, _, css_bytes = self._request("GET", "/static/styles.css")
+        self.assertEqual(css_status, 200)
+        css = css_bytes.decode("utf-8")
+
+        self.assertIn("priority-badge--low", css)
+        self.assertIn("priority-badge--medium", css)
+        self.assertIn("priority-badge--high", css)
+
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn("priority-badge--", js)
 
     def test_index_contains_inline_edit_support(self) -> None:
         js_status, _, js_bytes = self._request("GET", "/static/app.js")

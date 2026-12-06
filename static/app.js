@@ -7,6 +7,7 @@
   const emptyState = document.getElementById("empty-state");
   const todoList = document.getElementById("todo-list");
   const completedCountEl = document.getElementById("completed-count");
+  const toggleAllButton = document.getElementById("toggle-all-btn");
   const clearCompletedButton = document.getElementById("clear-completed-btn");
 
   const PRIORITY_LABELS = {
@@ -17,6 +18,7 @@
 
   let todos = [];
   let isSubmitting = false;
+  let isTogglingAll = false;
   let isClearingCompleted = false;
   const pendingTodoIds = new Set();
 
@@ -392,6 +394,9 @@
     if (completedCountEl) {
       completedCountEl.textContent = `${completedCount} completed`;
     }
+    if (toggleAllButton) {
+      toggleAllButton.disabled = isTogglingAll || todos.length === 0;
+    }
     if (clearCompletedButton) {
       clearCompletedButton.disabled = isClearingCompleted || completedCount === 0;
     }
@@ -471,6 +476,35 @@
       }
     }
   });
+
+  if (toggleAllButton) {
+    toggleAllButton.addEventListener("click", async () => {
+      if (isTogglingAll || toggleAllButton.disabled) {
+        return;
+      }
+
+      isTogglingAll = true;
+      toggleAllButton.disabled = true;
+      clearStatus();
+
+      try {
+        await apiRequest("/api/todos/toggle-all", {
+          method: "POST",
+          headers: { Accept: "application/json" },
+        });
+        await loadTodos();
+      } catch (err) {
+        showError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to toggle todos."
+        );
+      } finally {
+        isTogglingAll = false;
+        updateCompletedSummary();
+      }
+    });
+  }
 
   if (clearCompletedButton) {
     clearCompletedButton.addEventListener("click", async () => {

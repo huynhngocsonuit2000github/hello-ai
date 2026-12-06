@@ -56,14 +56,24 @@
 
       <footer id="todo-footer" class="todo-footer">
         <span id="completed-count" class="todo-summary">0 completed</span>
-        <button
-          id="clear-completed-btn"
-          class="clear-completed-btn"
-          type="button"
-          disabled
-        >
-          Clear completed
-        </button>
+        <div class="todo-actions">
+          <button
+            id="toggle-all-btn"
+            class="todo-secondary-btn toggle-all-btn"
+            type="button"
+            disabled
+          >
+            Toggle all
+          </button>
+          <button
+            id="clear-completed-btn"
+            class="todo-secondary-btn clear-completed-btn"
+            type="button"
+            disabled
+          >
+            Clear completed
+          </button>
+        </div>
       </footer>
     </main>
 
