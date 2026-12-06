@@ -123,12 +123,72 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         todo = todo_store.create_todo(title)
         self._send_json(201, todo)
 
+    def _extract_todo_id(self, path: str) -> Optional[int]:
+        """Extract and validate a positive integer todo id from /api/todos/<id>."""
+        prefix = "/api/todos/"
+        if not path.startswith(prefix):
+            self._send_json(404, {"error": "not found"})
+            return None
+
+        raw_id = path[len(prefix) :]
+        if not raw_id or "/" in raw_id:
+            self._send_json(404, {"error": "not found"})
+            return None
+
+        if not (raw_id.isascii() and raw_id.isdigit()):
+            self._send_json(400, {"error": "invalid todo id"})
+            return None
+
+        todo_id = int(raw_id)
+        if todo_id <= 0:
+            self._send_json(400, {"error": "invalid todo id"})
+            return None
+
+        return todo_id
+
+    def _handle_update_todo(self, todo_id: int) -> None:
+        """Validate input and update an existing todo item."""
+        payload, error = self._read_json_body()
+        if error is not None or payload is None:
+            self._send_json(400, {"error": error or "invalid json"})
+            return
+
+        title: Optional[str] = None
+        if "title" in payload:
+            raw_title = payload["title"]
+            if not isinstance(raw_title, str) or not raw_title.strip():
+                self._send_json(400, {"error": "title must be a non-empty string"})
+                return
+            title = raw_title.strip()
+
+        completed: Optional[bool] = None
+        if "completed" in payload:
+            raw_completed = payload["completed"]
+            if not isinstance(raw_completed, bool):
+                self._send_json(400, {"error": "completed must be a boolean"})
+                return
+            completed = raw_completed
+
+        if title is None and completed is None:
+            self._send_json(
+                400,
+                {"error": "at least one of title or completed is required"},
+            )
+            return
+
+        todo = todo_store.update_todo(todo_id, title=title, completed=completed)
+        if todo is None:
+            self._send_json(404, {"error": "not found"})
+            return
+
+        self._send_json(200, todo)
+
     def _handle_delete_todo(self, todo_id: int) -> None:
         """Delete a todo item by id or respond with 404 if not found."""
         if not todo_store.delete_todo(todo_id):
             self._send_json(404, {"error": "not found"})
             return
-        self._send_json(200, {"deleted": True})
+        self._send_json(200, {"deleted": True, "id": todo_id})
 
     def do_GET(self) -> None:
         """Handle GET requests."""
@@ -157,12 +217,19 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(404, {"error": "not found"})
 
+    def do_PATCH(self) -> None:
+        """Handle PATCH requests."""
+        path = urlparse(self.path).path
+        todo_id = self._extract_todo_id(path)
+        if todo_id is None:
+            return
+        self._handle_update_todo(todo_id)
+
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
         path = urlparse(self.path).path
-        todo_id = _parse_todo_id(path)
+        todo_id = self._extract_todo_id(path)
         if todo_id is None:
-            self._send_json(404, {"error": "not found"})
             return
         self._handle_delete_todo(todo_id)
 
