@@ -255,7 +255,7 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         """Handle GET requests."""
         parsed_url = urlparse(self.path)
         path = parsed_url.path
-        if path == "/":
+        if path in ("/", "/index.html"):
             self._send_html_file(_INDEX_HTML_PATH)
             return
         if path == "/health":
@@ -294,6 +294,10 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if todo_id is None:
             return
         self._handle_update_todo(todo_id)
+
+    def do_PUT(self) -> None:
+        """Handle PUT requests."""
+        self.do_PATCH()
 
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
