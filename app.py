@@ -261,6 +261,13 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if path == "/robots.txt":
+            self._send_bytes(
+                200,
+                "text/plain; charset=utf-8",
+                b"User-agent: *\nDisallow:\n",
+            )
+            return
         if path == "/version":
             self._send_json(200, {"version": "1.0.0"})
             return
