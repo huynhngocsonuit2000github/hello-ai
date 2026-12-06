@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import todo_store
 
@@ -253,7 +253,8 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """Handle GET requests."""
-        path = urlparse(self.path).path
+        parsed_url = urlparse(self.path)
+        path = parsed_url.path
         if path in ("/", "/index.html"):
             self._send_html_file(_INDEX_HTML_PATH)
             return
@@ -261,8 +262,10 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"status": "ok"})
             return
         if path == "/api/todos":
+            query_params = parse_qs(parsed_url.query, keep_blank_values=True)
+            search_query = query_params.get("q", [None])[0]
             items = sorted(
-                todo_store.list_todos(),
+                todo_store.list_todos(query=search_query),
                 key=_todo_sort_key,
                 reverse=True,
             )

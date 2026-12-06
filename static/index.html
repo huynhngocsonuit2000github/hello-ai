@@ -325,7 +325,7 @@
       margin-bottom: 1rem;
     }
 
-    .todo-search {
+    .todo-search-input {
       flex: 1 1 12rem;
       min-width: 0;
       padding: 0.5rem 0.75rem;
@@ -337,7 +337,7 @@
       border-radius: 0.5rem;
     }
 
-    .todo-search:focus {
+    .todo-search-input:focus {
       outline: 2px solid #2563eb;
       outline-offset: 1px;
       border-color: #2563eb;
@@ -551,15 +551,16 @@
       <button id="todo-add-btn" class="todo-add-btn" type="submit">Add</button>
     </form>
 
-    <div class="todo-controls">
-      <label for="todo-search" class="sr-only">Search todos</label>
+    <div id="todo-search" class="todo-controls">
+      <label for="todo-search-input" class="sr-only">Search todos</label>
       <input
-        id="todo-search"
-        class="todo-search"
+        id="todo-search-input"
+        class="todo-search-input"
         type="search"
-        name="search"
+        name="q"
         placeholder="Search todos (press /)"
         aria-label="Search todos"
+        autocomplete="off"
       >
     </div>
 
@@ -603,7 +604,7 @@
       const inputEl = document.getElementById("todo-input");
       const prioritySelect = document.getElementById("todo-priority");
       const addBtnEl = document.getElementById("todo-add-btn");
-      const searchInput = document.getElementById("todo-search");
+      const searchInput = document.getElementById("todo-search-input");
       const errorEl = document.getElementById("error-message");
       const countEl = document.getElementById("todo-count");
       const filterBtns = Array.from(document.querySelectorAll(".filter-btn"));
@@ -623,6 +624,11 @@
       let currentFilter = "all";
       let hasTodos = false;
       let hasCompletedTodos = false;
+      let totalTodoCount = 0;
+      let completedTodoCount = 0;
+      let activeLoadId = 0;
+      let activeLoadController = null;
+      let lastQuery = "";
       let isSubmitting = false;
 
       function normalizePriority(rawPriority) {
@@ -943,16 +949,21 @@
 
       function render() {
         const safeTodos = Array.isArray(todos) ? todos.filter(Boolean) : [];
-        let completedCount = 0;
+        const isSearching = Boolean(searchInput.value.trim());
+
+        let completedInList = 0;
         for (const todo of safeTodos) {
           if (todo.completed) {
-            completedCount += 1;
+            completedInList += 1;
           }
         }
-        const activeCount = safeTodos.length - completedCount;
+
+        const totalCount = isSearching ? totalTodoCount : safeTodos.length;
+        const completedCount = isSearching ? completedTodoCount : completedInList;
+        const activeCount = Math.max(0, totalCount - completedCount);
 
         countEl.textContent = formatRemainingCount(activeCount);
-        hasTodos = safeTodos.length > 0;
+        hasTodos = totalCount > 0;
         hasCompletedTodos = completedCount > 0;
         completedCountEl.textContent = `${completedCount} completed`;
         toggleAllButton.disabled = !hasTodos;
@@ -967,7 +978,7 @@
           listEl.appendChild(createTodoItemElement(todo));
         }
 
-        const emptyMessage = getEmptyStateMessage(safeTodos.length, visibleTodos.length);
+        const emptyMessage = getEmptyStateMessage(totalCount, visibleTodos.length);
         emptyEl.textContent = emptyMessage;
         emptyEl.hidden = visibleTodos.length > 0;
       }
@@ -989,15 +1000,75 @@
       }
 
       async function loadTodos() {
+        const loadId = ++activeLoadId;
+        if (activeLoadController) {
+          activeLoadController.abort();
+        }
+        const controller =
+          typeof AbortController === "function" ? new AbortController() : null;
+        activeLoadController = controller;
+
+        const query = searchInput.value.trim();
+        const url = query
+          ? `/api/todos?q=${encodeURIComponent(query)}`
+          : "/api/todos";
+
         try {
-          const data = await requestJson("/api/todos");
-          todos = Array.isArray(data && data.items) ? data.items : [];
+          const requestOptions = controller ? { signal: controller.signal } : {};
+          const [data, statsData] = await Promise.all([
+            requestJson(url, requestOptions),
+            query
+              ? requestJson("/api/todos/stats", requestOptions).catch(function () {
+                  return null;
+                })
+              : Promise.resolve(null)
+          ]);
+          if (loadId !== activeLoadId) {
+            return;
+          }
           showError("");
+          lastQuery = query;
+          todos = Array.isArray(data && data.items) ? data.items : [];
+          if (query) {
+            if (
+              statsData &&
+              typeof statsData.total === "number" &&
+              typeof statsData.completed === "number"
+            ) {
+              totalTodoCount = statsData.total;
+              completedTodoCount = statsData.completed;
+            } else {
+              totalTodoCount = Math.max(totalTodoCount, todos.length);
+            }
+          } else {
+            totalTodoCount = todos.length;
+            completedTodoCount = todos.filter(function (todo) {
+              return Boolean(todo && todo.completed);
+            }).length;
+          }
           render();
         } catch (err) {
+          if (err && err.name === "AbortError") {
+            return;
+          }
+          if (loadId !== activeLoadId) {
+            return;
+          }
           showError(err instanceof Error ? err.message : "Failed to load todos.");
         }
       }
+
+      function handleSearchChange() {
+        const nextQuery = searchInput.value.trim();
+        if (nextQuery === lastQuery) {
+          return;
+        }
+        lastQuery = nextQuery;
+        loadTodos();
+      }
+
+      searchInput.addEventListener("input", handleSearchChange);
+      searchInput.addEventListener("search", handleSearchChange);
 
       async function submitTodo() {
         if (isSubmitting) {
@@ -1024,6 +1095,10 @@
           });
           if (created) {
             todos.unshift(created);
+            totalTodoCount += 1;
+            if (created.completed) {
+              completedTodoCount += 1;
+            }
           }
           inputEl.value = "";
           prioritySelect.value = "medium";
@@ -1042,11 +1117,16 @@
         const nextCompleted = checkboxEl.checked;
         showError("");
         try {
+          const wasCompleted = Boolean(todo.completed);
           const updated = await requestJson(`/api/todos/${encodeURIComponent(String(todo.id))}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ completed: nextCompleted }),
           });
+          const isCompleted = Boolean(updated && updated.completed);
+          if (isCompleted !== wasCompleted) {
+            completedTodoCount = Math.max(0, completedTodoCount + (isCompleted ? 1 : -1));
+          }
           todos = todos.map((item) => (item && item.id === todo.id ? updated : item));
           render();
         } catch (err) {
@@ -1063,6 +1143,10 @@
           await requestJson(`/api/todos/${encodeURIComponent(String(todo.id))}`, {
             method: "DELETE",
           });
+          totalTodoCount = Math.max(0, totalTodoCount - 1);
+          if (todo.completed) {
+            completedTodoCount = Math.max(0, completedTodoCount - 1);
+          }
           todos = todos.filter((item) => item && item.id !== todo.id);
           render();
         } catch (err) {
@@ -1088,10 +1172,6 @@
           event.preventDefault();
           submitTodo();
         }
-      });
-
-      searchInput.addEventListener("input", function () {
-        render();
       });
 
       for (const btn of filterBtns) {
