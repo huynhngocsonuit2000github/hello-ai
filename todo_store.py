@@ -179,3 +179,25 @@ def delete_completed_todos() -> int:
         with conn:
             cursor = conn.execute("DELETE FROM todos WHERE completed != 0")
             return cursor.rowcount
+
+
+def toggle_all_todos() -> int:
+    """Set all todos completed if any are active, otherwise active; return updated count."""
+    with closing(_get_connection()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        with conn:
+            has_active = (
+                conn.execute(
+                    "SELECT 1 FROM todos WHERE completed = 0 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            if has_active:
+                cursor = conn.execute(
+                    "UPDATE todos SET completed = 1 WHERE completed = 0"
+                )
+            else:
+                cursor = conn.execute(
+                    "UPDATE todos SET completed = 0 WHERE completed != 0"
+                )
+            return cursor.rowcount
