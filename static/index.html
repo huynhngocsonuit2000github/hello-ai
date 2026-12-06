@@ -131,9 +131,90 @@
       word-break: break-word;
     }
 
-    .todo-item--completed {
+    .todo-item--completed .todo-title {
       color: #6b7280;
       text-decoration: line-through;
+    }
+
+    .todo-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .todo-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      cursor: text;
+    }
+
+    .todo-edit-btn {
+      flex: 0 0 auto;
+      padding: 0.25rem 0.625rem;
+      font: inherit;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: #374151;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.375rem;
+      cursor: pointer;
+    }
+
+    .todo-edit-btn:hover {
+      color: #111827;
+      background-color: #f3f4f6;
+      border-color: #9ca3af;
+    }
+
+    .todo-edit-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    .todo-edit-container {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .todo-edit-input {
+      width: 100%;
+      min-width: 0;
+      padding: 0.375rem 0.625rem;
+      font: inherit;
+      font-size: 1rem;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.375rem;
+    }
+
+    .todo-edit-input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+      border-color: #2563eb;
+    }
+
+    .todo-edit-input--invalid {
+      border-color: #dc2626;
+    }
+
+    .todo-edit-input--invalid:focus {
+      outline-color: #dc2626;
+      border-color: #dc2626;
+    }
+
+    .todo-edit-input:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .todo-inline-error {
+      margin: 0;
+      font-size: 0.8125rem;
+      color: #991b1b;
     }
 
     .empty-state {
@@ -282,6 +363,185 @@
         errorMessage.hidden = false;
       }
 
+      function createTodoItemElement(todo) {
+        const item = document.createElement("li");
+        item.dataset.todoId = String(todo.id);
+
+        function renderViewMode() {
+          item.className = todo.completed
+            ? "todo-item todo-item--completed"
+            : "todo-item";
+          item.textContent = "";
+
+          const row = document.createElement("div");
+          row.className = "todo-item-row";
+
+          const titleSpan = document.createElement("span");
+          titleSpan.className = "todo-title";
+          titleSpan.textContent = todo.title || "";
+          titleSpan.title = "Double-click to edit";
+          titleSpan.addEventListener("dblclick", enterEditMode);
+
+          const editButton = document.createElement("button");
+          editButton.type = "button";
+          editButton.className = "todo-edit-btn";
+          editButton.textContent = "Edit";
+          editButton.addEventListener("click", enterEditMode);
+
+          row.appendChild(titleSpan);
+          row.appendChild(editButton);
+          item.appendChild(row);
+        }
+
+        function enterEditMode() {
+          if (item.classList.contains("todo-item--editing")) {
+            return;
+          }
+
+          item.className = todo.completed
+            ? "todo-item todo-item--completed todo-item--editing"
+            : "todo-item todo-item--editing";
+          item.textContent = "";
+
+          const container = document.createElement("div");
+          container.className = "todo-edit-container";
+
+          const editInput = document.createElement("input");
+          editInput.type = "text";
+          editInput.className = "todo-edit-input";
+          editInput.setAttribute("aria-label", "Edit todo title");
+          editInput.value = todo.title || "";
+
+          const inlineError = document.createElement("p");
+          inlineError.className = "todo-inline-error";
+          inlineError.setAttribute("role", "alert");
+          inlineError.hidden = true;
+
+          let isSaving = false;
+          let isClosed = false;
+
+          function setInlineError(message) {
+            if (!message) {
+              inlineError.textContent = "";
+              inlineError.hidden = true;
+              editInput.classList.remove("todo-edit-input--invalid");
+              editInput.removeAttribute("aria-invalid");
+              return;
+            }
+            inlineError.textContent = message;
+            inlineError.hidden = false;
+            editInput.classList.add("todo-edit-input--invalid");
+            editInput.setAttribute("aria-invalid", "true");
+          }
+
+          function cancelEdit() {
+            if (isSaving || isClosed) {
+              return;
+            }
+            isClosed = true;
+            renderViewMode();
+          }
+
+          async function commitEdit(fromEnter) {
+            if (isSaving || isClosed) {
+              return;
+            }
+
+            const nextTitle = editInput.value.trim();
+            if (!nextTitle) {
+              setInlineError("Todo title cannot be empty.");
+              if (fromEnter) {
+                editInput.focus();
+              }
+              return;
+            }
+
+            isSaving = true;
+            setInlineError("");
+            showError("");
+            editInput.disabled = true;
+
+            try {
+              const response = await fetch(
+                `/api/todos/${encodeURIComponent(String(todo.id))}`,
+                {
+                  method: "PATCH",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json"
+                  },
+                  body: JSON.stringify({ title: nextTitle })
+                }
+              );
+              let data = null;
+              const contentType = response.headers.get("Content-Type") || "";
+              if (contentType.includes("application/json")) {
+                data = await response.json();
+              }
+              if (!response.ok) {
+                throw new Error((data && data.error) || "Failed to update todo.");
+              }
+
+              if (data && typeof data.title === "string") {
+                todo.title = data.title;
+              } else {
+                todo.title = nextTitle;
+              }
+              if (data && typeof data.completed === "boolean") {
+                todo.completed = data.completed;
+              }
+
+              isClosed = true;
+              renderViewMode();
+            } catch (err) {
+              isSaving = false;
+              editInput.disabled = false;
+              setInlineError(
+                err instanceof Error ? err.message : "Failed to update todo."
+              );
+              if (fromEnter) {
+                editInput.focus();
+              }
+            }
+          }
+
+          editInput.addEventListener("input", function () {
+            if (!inlineError.hidden) {
+              setInlineError("");
+            }
+          });
+
+          editInput.addEventListener("keydown", function (event) {
+            if (event.isComposing) {
+              return;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              cancelEdit();
+              return;
+            }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commitEdit(true);
+            }
+          });
+
+          editInput.addEventListener("blur", function () {
+            commitEdit(false);
+          });
+
+          container.appendChild(editInput);
+          container.appendChild(inlineError);
+          item.appendChild(container);
+
+          editInput.focus();
+          editInput.select();
+        }
+
+        renderViewMode();
+        return item;
+      }
+
       function renderTodos(items) {
         list.textContent = "";
         const todos = Array.isArray(items) ? items : [];
@@ -289,15 +549,13 @@
 
         let completedCount = 0;
         for (const todo of todos) {
-          if (todo && todo.completed) {
+          if (!todo) {
+            continue;
+          }
+          if (todo.completed) {
             completedCount += 1;
           }
-          const item = document.createElement("li");
-          item.className = todo.completed
-            ? "todo-item todo-item--completed"
-            : "todo-item";
-          item.textContent = todo.title || "";
-          list.appendChild(item);
+          list.appendChild(createTodoItemElement(todo));
         }
 
         hasCompletedTodos = completedCount > 0;
