@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Todo List</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="todo-app">
+      <header class="todo-header">
+        <h1>Todos</h1>
+        <p class="todo-subtitle">Track tasks with persistent storage.</p>
+      </header>
+
+      <form id="todo-form" class="todo-form" novalidate>
+        <label class="sr-only" for="todo-input">New todo title</label>
+        <input
+          id="todo-input"
+          name="title"
+          type="text"
+          placeholder="What needs to be done?"
+          autocomplete="off"
+        />
+        <button id="todo-submit" type="submit">Add</button>
+      </form>
+
+      <div
+        id="status-message"
+        class="status-message"
+        role="alert"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <p id="empty-state" class="empty-state" hidden>
+        No todos yet. Add one above!
+      </p>
+
+      <ul id="todo-list" class="todo-list" aria-label="Todo items"></ul>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

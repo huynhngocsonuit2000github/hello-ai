@@ -3,12 +3,22 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
+import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 import todo_store
 
 _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
+_INT_ID_RE = re.compile(r"-?\d+")
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+_STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/static/styles.css": ("styles.css", "text/css; charset=utf-8"),
+}
 
 
 def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
@@ -49,6 +59,22 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_static(self, filename: str, content_type: str) -> None:
+        """Serve a static asset from the static directory."""
+        file_path = _STATIC_DIR / filename
+        try:
+            body = file_path.read_bytes()
+        except OSError:
+            self._send_json(404, {"error": "not found"})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _read_json_body(self) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Read and parse a JSON object from the request body."""
         content_length_header = self.headers.get("Content-Length")
@@ -77,6 +103,37 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         return payload, None
 
+    def _validate_title(self, raw_title: Any) -> Optional[str]:
+        """Validate and trim a todo title, or send a 400 error and return None."""
+        if not isinstance(raw_title, str):
+            self._send_json(400, {"error": "title is required"})
+            return None
+
+        title = raw_title.strip()
+        if not title:
+            self._send_json(400, {"error": "title is required"})
+            return None
+
+        return title
+
+    def _parse_todo_id_path(self, path: str) -> Optional[int]:
+        """Parse /api/todos/{id} or send an error response and return None."""
+        prefix = "/api/todos/"
+        if not path.startswith(prefix):
+            self._send_json(404, {"error": "not found"})
+            return None
+
+        raw_id = path[len(prefix):]
+        if not raw_id or "/" in raw_id:
+            self._send_json(404, {"error": "not found"})
+            return None
+
+        if not _INT_ID_RE.fullmatch(raw_id):
+            self._send_json(400, {"error": "invalid todo id"})
+            return None
+
+        return int(raw_id)
+
     def _handle_create_todo(self) -> None:
         """Validate input and create a new todo item."""
         payload, error = self._read_json_body()
@@ -84,18 +141,55 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": error or "invalid json"})
             return
 
-        raw_title = payload.get("title")
-        if not isinstance(raw_title, str):
-            self._send_json(400, {"error": "title is required"})
-            return
-
-        title = raw_title.strip()
-        if not title:
-            self._send_json(400, {"error": "title is required"})
+        title = self._validate_title(payload.get("title"))
+        if title is None:
             return
 
         todo = todo_store.create_todo(title)
         self._send_json(201, todo)
+
+    def _handle_update_todo(self, todo_id: int) -> None:
+        """Validate input and update an existing todo item."""
+        payload, error = self._read_json_body()
+        if error is not None or payload is None:
+            self._send_json(400, {"error": error or "invalid json"})
+            return
+
+        has_title = "title" in payload
+        has_completed = "completed" in payload
+        if not has_title and not has_completed:
+            self._send_json(400, {"error": "title or completed is required"})
+            return
+
+        title: Optional[str] = None
+        if has_title:
+            title = self._validate_title(payload.get("title"))
+            if title is None:
+                return
+
+        completed: Optional[bool] = None
+        if has_completed:
+            raw_completed = payload.get("completed")
+            if not isinstance(raw_completed, bool):
+                self._send_json(400, {"error": "completed must be a boolean"})
+                return
+            completed = raw_completed
+
+        updated = todo_store.update_todo(todo_id, title=title, completed=completed)
+        if updated is None:
+            self._send_json(404, {"error": "todo not found"})
+            return
+
+        self._send_json(200, updated)
+
+    def _handle_delete_todo(self, todo_id: int) -> None:
+        """Delete an existing todo item by id."""
+        deleted = todo_store.delete_todo(todo_id)
+        if not deleted:
+            self._send_json(404, {"error": "todo not found"})
+            return
+
+        self._send_json(200, {"deleted": True, "id": todo_id})
 
     def do_GET(self) -> None:
         """Handle GET requests."""
@@ -111,6 +205,10 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             )
             self._send_json(200, {"items": items})
             return
+        static_target = _STATIC_ROUTES.get(path)
+        if static_target is not None:
+            self._send_static(*static_target)
+            return
         self._send_json(404, {"error": "not found"})
 
     def do_POST(self) -> None:
@@ -120,6 +218,22 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._handle_create_todo()
             return
         self._send_json(404, {"error": "not found"})
+
+    def do_PATCH(self) -> None:
+        """Handle PATCH requests."""
+        path = urlparse(self.path).path
+        todo_id = self._parse_todo_id_path(path)
+        if todo_id is None:
+            return
+        self._handle_update_todo(todo_id)
+
+    def do_DELETE(self) -> None:
+        """Handle DELETE requests."""
+        path = urlparse(self.path).path
+        todo_id = self._parse_todo_id_path(path)
+        if todo_id is None:
+            return
+        self._handle_delete_todo(todo_id)
 
 
 def run(host: str = "0.0.0.0", port: int = 8080) -> None:
