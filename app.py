@@ -190,6 +190,11 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"deleted": True, "id": todo_id})
 
+    def _handle_delete_completed_todos(self) -> None:
+        """Delete all completed todo items and return the count deleted."""
+        deleted = todo_store.delete_completed_todos()
+        self._send_json(200, {"deleted": deleted})
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -228,6 +233,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
         path = urlparse(self.path).path
+        if path == "/api/todos/completed":
+            self._handle_delete_completed_todos()
+            return
         todo_id = self._extract_todo_id(path)
         if todo_id is None:
             return

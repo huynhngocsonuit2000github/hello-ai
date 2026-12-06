@@ -137,3 +137,11 @@ def delete_todo(todo_id: int) -> bool:
         with conn:
             cursor = conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
             return cursor.rowcount > 0
+
+
+def delete_completed_todos() -> int:
+    """Delete all completed Todo items and return the number of deleted rows."""
+    with closing(_get_connection()) as conn:
+        with conn:
+            cursor = conn.execute("DELETE FROM todos WHERE completed != 0")
+            return cursor.rowcount

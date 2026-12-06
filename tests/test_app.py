@@ -189,6 +189,56 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(repeat_status, 404)
         self.assertEqual(repeat_body, {"error": "not found"})
 
+    def test_delete_completed_todos(self) -> None:
+        empty_status, empty_body, empty_ct = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(empty_status, 200)
+        self.assertEqual(empty_ct, "application/json")
+        self.assertEqual(empty_body, {"deleted": 0})
+
+        _, active, _ = self._request("POST", "/api/todos", payload={"title": "Active"})
+        _, done_one, _ = self._request("POST", "/api/todos", payload={"title": "Done 1"})
+        _, done_two, _ = self._request("POST", "/api/todos", payload={"title": "Done 2"})
+
+        no_completed_status, no_completed_body, _ = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(no_completed_status, 200)
+        self.assertEqual(no_completed_body, {"deleted": 0})
+
+        self._request(
+            "PATCH",
+            f"/api/todos/{done_one['id']}",
+            payload={"completed": True},
+        )
+        self._request(
+            "PATCH",
+            f"/api/todos/{done_two['id']}",
+            payload={"completed": True},
+        )
+
+        del_status, del_body, del_ct = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(del_status, 200)
+        self.assertEqual(del_ct, "application/json")
+        self.assertEqual(del_body, {"deleted": 2})
+
+        _, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual([item["id"] for item in list_body["items"]], [active["id"]])
+        self.assertIs(list_body["items"][0]["completed"], False)
+
+        again_status, again_body, _ = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(again_status, 200)
+        self.assertEqual(again_body, {"deleted": 0})
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),
