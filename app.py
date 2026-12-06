@@ -21,6 +21,17 @@ _STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
 }
 
 
+def _parse_todo_id(path: str) -> Optional[int]:
+    """Extract an integer todo ID from /api/todos/{id}, or return None."""
+    prefix = "/api/todos/"
+    if not path.startswith(prefix):
+        return None
+    raw_id = path[len(prefix):]
+    if not raw_id or not raw_id.isascii() or not raw_id.isdigit():
+        return None
+    return int(raw_id)
+
+
 def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
     """Return a sort key ordering todos by creation time and id."""
     raw_created_at = todo.get("created_at")
