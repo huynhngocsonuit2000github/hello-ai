@@ -3,14 +3,12 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 import todo_store
 
 _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
-_TODO_ID_PATTERN = re.compile(r"^-?\d+$")
 
 _INDEX_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -469,6 +467,17 @@ _INDEX_HTML = r"""<!DOCTYPE html>
 """
 
 
+def _parse_todo_id(path: str) -> Optional[int]:
+    """Extract an integer todo ID from /api/todos/{id}, or return None."""
+    prefix = "/api/todos/"
+    if not path.startswith(prefix):
+        return None
+    raw_id = path[len(prefix):]
+    if not raw_id or not raw_id.isascii() or not raw_id.isdigit():
+        return None
+    return int(raw_id)
+
+
 def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
     """Return a sort key ordering todos by creation time and id."""
     raw_created_at = todo.get("created_at")
@@ -544,16 +553,6 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         return payload, None
 
-    def _parse_todo_id(self, path: str) -> Optional[int]:
-        """Extract an integer todo id from /api/todos/<id>, or return None."""
-        prefix = "/api/todos/"
-        if not path.startswith(prefix):
-            return None
-        raw_id = path[len(prefix) :]
-        if not _TODO_ID_PATTERN.fullmatch(raw_id):
-            return None
-        return int(raw_id)
-
     def _handle_create_todo(self) -> None:
         """Validate input and create a new todo item."""
         payload, error = self._read_json_body()
@@ -609,6 +608,13 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         self._send_json(200, updated)
 
+    def _handle_delete_todo(self, todo_id: int) -> None:
+        """Delete a todo item by id or respond with 404 if not found."""
+        if not todo_store.delete_todo(todo_id):
+            self._send_json(404, {"error": "not found"})
+            return
+        self._send_json(200, {"deleted": True})
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -639,11 +645,11 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
     def do_PATCH(self) -> None:
         """Handle PATCH requests."""
         path = urlparse(self.path).path
-        todo_id = self._parse_todo_id(path)
-        if todo_id is not None:
-            self._handle_update_todo(todo_id)
+        todo_id = _parse_todo_id(path)
+        if todo_id is None:
+            self._send_json(404, {"error": "not found"})
             return
-        self._send_json(404, {"error": "not found"})
+        self._handle_update_todo(todo_id)
 
     def do_PUT(self) -> None:
         """Handle PUT requests."""
@@ -652,14 +658,11 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
         path = urlparse(self.path).path
-        todo_id = self._parse_todo_id(path)
-        if todo_id is not None:
-            if todo_store.delete_todo(todo_id):
-                self._send_json(200, {"deleted": True})
-            else:
-                self._send_json(404, {"error": "not found"})
+        todo_id = _parse_todo_id(path)
+        if todo_id is None:
+            self._send_json(404, {"error": "not found"})
             return
-        self._send_json(404, {"error": "not found"})
+        self._handle_delete_todo(todo_id)
 
 
 def run(host: str = "0.0.0.0", port: int = 8080) -> None:
