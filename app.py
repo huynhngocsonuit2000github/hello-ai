@@ -61,14 +61,27 @@ class TodoHTTPServer(ThreadingHTTPServer):
 class TodoRequestHandler(BaseHTTPRequestHandler):
     """HTTP request handler for the Todo application."""
 
+    def _send_bytes(
+        self,
+        status_code: int,
+        content_type: str,
+        body: bytes,
+        extra_headers: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """Send an HTTP response with the given status code, content type, and body."""
+        self.send_response(status_code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
     def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
         """Send a JSON response with the given HTTP status code."""
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(status_code, "application/json", body)
 
     def _send_static(self, filename: str, content_type: str) -> None:
         """Serve a static asset from the static directory."""
@@ -79,12 +92,12 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
             return
 
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(
+            200,
+            content_type,
+            body,
+            extra_headers={"Cache-Control": "no-store"},
+        )
 
     def _read_json_body(self) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Read and parse a JSON object from the request body."""
@@ -143,7 +156,12 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "invalid todo id"})
             return None
 
-        return int(raw_id)
+        todo_id = int(raw_id)
+        if todo_id <= 0:
+            self._send_json(400, {"error": "invalid todo id"})
+            return None
+
+        return todo_id
 
     def _handle_create_todo(self) -> None:
         """Validate input and create a new todo item."""
@@ -188,18 +206,16 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         updated = todo_store.update_todo(todo_id, title=title, completed=completed)
         if updated is None:
-            self._send_json(404, {"error": "todo not found"})
+            self._send_json(404, {"error": "not found"})
             return
 
         self._send_json(200, updated)
 
     def _handle_delete_todo(self, todo_id: int) -> None:
-        """Delete an existing todo item by id."""
-        deleted = todo_store.delete_todo(todo_id)
-        if not deleted:
-            self._send_json(404, {"error": "todo not found"})
+        """Delete a todo item by id or respond with 404 if not found."""
+        if not todo_store.delete_todo(todo_id):
+            self._send_json(404, {"error": "not found"})
             return
-
         self._send_json(200, {"deleted": True, "id": todo_id})
 
     def do_GET(self) -> None:
