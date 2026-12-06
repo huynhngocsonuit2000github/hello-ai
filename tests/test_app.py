@@ -335,6 +335,57 @@ class TodoApiTests(unittest.TestCase):
         self.assertIn("Clear completed", html)
         self.assertIn("/api/todos/completed", html)
 
+    def test_index_contains_search_input(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn('id="todo-search-input"', html)
+        self.assertIn("/api/todos?q=", html)
+
+    def test_list_todos_search_query(self) -> None:
+        _, milk_one, _ = self._request("POST", "/api/todos", payload={"title": "Buy Milk"})
+        _, walk_dog, _ = self._request("POST", "/api/todos", payload={"title": "Walk dog"})
+        _, milk_two, _ = self._request("POST", "/api/todos", payload={"title": "almond milk"})
+        _, percent_item, _ = self._request("POST", "/api/todos", payload={"title": "100% effort"})
+
+        status, body, content_type = self._request("GET", "/api/todos?q=milk")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(
+            [item["id"] for item in body["items"]],
+            [milk_two["id"], milk_one["id"]],
+        )
+
+        upper_status, upper_body, _ = self._request("GET", "/api/todos?q=MILK")
+        self.assertEqual(upper_status, 200)
+        self.assertEqual(
+            [item["id"] for item in upper_body["items"]],
+            [milk_two["id"], milk_one["id"]],
+        )
+
+        empty_q_status, empty_q_body, _ = self._request("GET", "/api/todos?q=")
+        self.assertEqual(empty_q_status, 200)
+        self.assertEqual(
+            [item["id"] for item in empty_q_body["items"]],
+            [percent_item["id"], milk_two["id"], walk_dog["id"], milk_one["id"]],
+        )
+
+        blank_q_status, blank_q_body, _ = self._request("GET", "/api/todos?q=%20%20")
+        self.assertEqual(blank_q_status, 200)
+        self.assertEqual(
+            [item["id"] for item in blank_q_body["items"]],
+            [percent_item["id"], milk_two["id"], walk_dog["id"], milk_one["id"]],
+        )
+
+        none_status, none_body, _ = self._request("GET", "/api/todos?q=nonexistent")
+        self.assertEqual(none_status, 200)
+        self.assertEqual(none_body, {"items": []})
+
+        pct_status, pct_body, _ = self._request("GET", "/api/todos?q=%25")
+        self.assertEqual(pct_status, 200)
+        self.assertEqual([item["id"] for item in pct_body["items"]], [percent_item["id"]])
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),

@@ -103,6 +103,27 @@
       cursor: not-allowed;
     }
 
+    .todo-search {
+      margin-bottom: 0.75rem;
+    }
+
+    .todo-search-input {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      font: inherit;
+      font-size: 0.9375rem;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+    }
+
+    .todo-search-input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+      border-color: #2563eb;
+    }
+
     .error-message {
       margin: 0 0 1rem;
       padding: 0.5rem 0.75rem;
@@ -244,6 +265,19 @@
 
     <p id="error-message" class="error-message" role="alert" hidden></p>
 
+    <div class="todo-search">
+      <label for="todo-search-input" class="sr-only">Search todos</label>
+      <input
+        id="todo-search-input"
+        class="todo-search-input"
+        type="search"
+        name="q"
+        placeholder="Search todos..."
+        aria-label="Search todos"
+        autocomplete="off"
+      >
+    </div>
+
     <ul id="todo-list" class="todo-list" aria-label="Todo list" aria-live="polite"></ul>
 
     <p id="empty-state" class="empty-state">No todos yet. Add one above!</p>
@@ -263,6 +297,7 @@
     (function () {
       const form = document.getElementById("todo-form");
       const input = document.getElementById("todo-input");
+      const searchInput = document.getElementById("todo-search-input");
       const addButton = document.getElementById("todo-add-btn");
       const list = document.getElementById("todo-list");
       const emptyState = document.getElementById("empty-state");
@@ -271,6 +306,9 @@
       const clearCompletedButton = document.getElementById("clear-completed-btn");
 
       let hasCompletedTodos = false;
+      let activeLoadId = 0;
+      let activeLoadController = null;
+      let lastQuery = "";
 
       function showError(message) {
         if (!message) {
@@ -282,9 +320,12 @@
         errorMessage.hidden = false;
       }
 
-      function renderTodos(items) {
+      function renderTodos(items, query) {
         list.textContent = "";
         const todos = Array.isArray(items) ? items : [];
+        emptyState.textContent = query
+          ? "No matching todos."
+          : "No todos yet. Add one above!";
         emptyState.hidden = todos.length > 0;
 
         let completedCount = 0;
@@ -306,20 +347,55 @@
       }
 
       async function loadTodos() {
+        const loadId = ++activeLoadId;
+        if (activeLoadController) {
+          activeLoadController.abort();
+        }
+        const controller =
+          typeof AbortController === "function" ? new AbortController() : null;
+        activeLoadController = controller;
+
+        const query = searchInput.value.trim();
+        const url = query
+          ? `/api/todos?q=${encodeURIComponent(query)}`
+          : "/api/todos";
+
         try {
-          const response = await fetch("/api/todos", {
-            headers: { Accept: "application/json" }
+          const response = await fetch(url, {
+            headers: { Accept: "application/json" },
+            signal: controller ? controller.signal : undefined
           });
           if (!response.ok) {
             throw new Error("Failed to load todos.");
           }
           const data = await response.json();
+          if (loadId !== activeLoadId) {
+            return;
+          }
           showError("");
-          renderTodos(data.items);
+          renderTodos(data.items, query);
         } catch (err) {
+          if (err && err.name === "AbortError") {
+            return;
+          }
+          if (loadId !== activeLoadId) {
+            return;
+          }
           showError(err instanceof Error ? err.message : "Failed to load todos.");
         }
       }
+
+      function handleSearchChange() {
+        const nextQuery = searchInput.value.trim();
+        if (nextQuery === lastQuery) {
+          return;
+        }
+        lastQuery = nextQuery;
+        loadTodos();
+      }
+
+      searchInput.addEventListener("input", handleSearchChange);
+      searchInput.addEventListener("search", handleSearchChange);
 
       form.addEventListener("submit", async function (event) {
         event.preventDefault();

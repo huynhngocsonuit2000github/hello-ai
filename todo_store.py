@@ -88,13 +88,23 @@ def _is_valid_todo_id(todo_id: Any) -> bool:
     )
 
 
-def list_todos() -> List[Dict[str, Any]]:
-    """Return all Todo items ordered by id as a list of plain dictionaries."""
+def list_todos(query: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Return Todo items ordered by id, optionally filtered by title substring."""
     with closing(_get_connection()) as conn:
         rows = conn.execute(
             "SELECT id, title, completed, priority, created_at FROM todos ORDER BY id ASC"
         ).fetchall()
-    return [_row_to_dict(row) for row in rows]
+    todos = [_row_to_dict(row) for row in rows]
+    if query is None:
+        return todos
+    normalized_query = query.strip().casefold()
+    if not normalized_query:
+        return todos
+    return [
+        todo
+        for todo in todos
+        if normalized_query in todo["title"].casefold()
+    ]
 
 
 def create_todo(title: str, priority: str = DEFAULT_PRIORITY) -> Dict[str, Any]:
