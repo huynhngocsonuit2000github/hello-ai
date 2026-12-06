@@ -69,10 +69,23 @@
       border-radius: 0.5rem;
     }
 
-    .todo-input:focus {
+    .todo-input:focus,
+    .todo-priority:focus {
       outline: 2px solid #2563eb;
       outline-offset: 1px;
       border-color: #2563eb;
+    }
+
+    .todo-priority {
+      flex: 0 0 auto;
+      padding: 0.625rem 0.5rem;
+      font: inherit;
+      font-size: 0.9375rem;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+      cursor: pointer;
     }
 
     .todo-add-btn {
@@ -123,17 +136,70 @@
     }
 
     .todo-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
       padding: 0.75rem 0.875rem;
       background-color: #f9fafb;
       border: 1px solid #e5e7eb;
+      border-left-width: 3px;
       border-radius: 0.5rem;
       overflow-wrap: anywhere;
       word-break: break-word;
     }
 
-    .todo-item--completed {
+    .todo-item--low {
+      border-left-color: #60a5fa;
+    }
+
+    .todo-item--medium {
+      border-left-color: #f59e0b;
+    }
+
+    .todo-item--high {
+      border-left-color: #ef4444;
+    }
+
+    .todo-title {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .todo-item--completed .todo-title {
       color: #6b7280;
       text-decoration: line-through;
+    }
+
+    .priority-badge {
+      flex: 0 0 auto;
+      display: inline-block;
+      padding: 0.125rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1.4;
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+
+    .priority-badge--low {
+      color: #1e40af;
+      background-color: #dbeafe;
+      border-color: #bfdbfe;
+    }
+
+    .priority-badge--medium {
+      color: #92400e;
+      background-color: #fef3c7;
+      border-color: #fde68a;
+    }
+
+    .priority-badge--high {
+      color: #991b1b;
+      background-color: #fee2e2;
+      border-color: #fecaca;
     }
 
     .empty-state {
@@ -209,6 +275,7 @@
         flex-direction: column;
       }
 
+      .todo-priority,
       .todo-add-btn {
         width: 100%;
       }
@@ -239,6 +306,17 @@
         aria-label="New todo"
         required
       >
+      <label for="todo-priority" class="sr-only">Priority</label>
+      <select
+        id="todo-priority"
+        class="todo-priority"
+        name="priority"
+        aria-label="Priority"
+      >
+        <option value="low">Low</option>
+        <option value="medium" selected>Medium</option>
+        <option value="high">High</option>
+      </select>
       <button id="todo-add-btn" class="todo-add-btn" type="submit">Add</button>
     </form>
 
@@ -263,6 +341,7 @@
     (function () {
       const form = document.getElementById("todo-form");
       const input = document.getElementById("todo-input");
+      const prioritySelect = document.getElementById("todo-priority");
       const addButton = document.getElementById("todo-add-btn");
       const list = document.getElementById("todo-list");
       const emptyState = document.getElementById("empty-state");
@@ -270,7 +349,19 @@
       const completedCountEl = document.getElementById("completed-count");
       const clearCompletedButton = document.getElementById("clear-completed-btn");
 
+      const PRIORITY_LABELS = {
+        low: "Low",
+        medium: "Medium",
+        high: "High"
+      };
+
       let hasCompletedTodos = false;
+
+      function normalizePriority(rawPriority) {
+        return Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, rawPriority)
+          ? rawPriority
+          : "medium";
+      }
 
       function showError(message) {
         if (!message) {
@@ -292,11 +383,23 @@
           if (todo && todo.completed) {
             completedCount += 1;
           }
+          const priority = normalizePriority(todo && todo.priority);
           const item = document.createElement("li");
-          item.className = todo.completed
-            ? "todo-item todo-item--completed"
-            : "todo-item";
-          item.textContent = todo.title || "";
+          item.className = todo && todo.completed
+            ? `todo-item todo-item--completed todo-item--${priority}`
+            : `todo-item todo-item--${priority}`;
+          item.dataset.priority = priority;
+
+          const titleEl = document.createElement("span");
+          titleEl.className = "todo-title";
+          titleEl.textContent = (todo && todo.title) || "";
+
+          const badgeEl = document.createElement("span");
+          badgeEl.className = `priority-badge priority-badge--${priority}`;
+          badgeEl.textContent = PRIORITY_LABELS[priority];
+
+          item.appendChild(titleEl);
+          item.appendChild(badgeEl);
           list.appendChild(item);
         }
 
@@ -333,6 +436,8 @@
         addButton.disabled = true;
         showError("");
 
+        const priority = normalizePriority(prioritySelect.value);
+
         try {
           const response = await fetch("/api/todos", {
             method: "POST",
@@ -340,13 +445,14 @@
               "Content-Type": "application/json",
               Accept: "application/json"
             },
-            body: JSON.stringify({ title })
+            body: JSON.stringify({ title, priority })
           });
           const data = await response.json();
           if (!response.ok) {
             throw new Error(data.error || "Failed to add todo.");
           }
           input.value = "";
+          prioritySelect.value = "medium";
           await loadTodos();
           input.focus();
         } catch (err) {

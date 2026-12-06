@@ -335,6 +335,20 @@ class TodoApiTests(unittest.TestCase):
         self.assertIn("Clear completed", html)
         self.assertIn("/api/todos/completed", html)
 
+    def test_index_contains_priority_selector_and_badges(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn('<select', html)
+        self.assertIn('id="todo-priority"', html)
+        self.assertIn('<option value="low">Low</option>', html)
+        self.assertIn('<option value="medium" selected>Medium</option>', html)
+        self.assertIn('<option value="high">High</option>', html)
+        self.assertIn("priority-badge--low", html)
+        self.assertIn("priority-badge--medium", html)
+        self.assertIn("priority-badge--high", html)
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),
