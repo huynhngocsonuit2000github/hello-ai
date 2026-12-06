@@ -261,6 +261,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if path == "/ping":
+            self._send_json(200, {"pong": True})
+            return
         if path == "/api/todos":
             query_params = parse_qs(parsed_url.query, keep_blank_values=True)
             search_query = query_params.get("q", [None])[0]
