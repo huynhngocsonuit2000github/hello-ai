@@ -426,6 +426,27 @@ class TodoAppServerTests(unittest.TestCase):
 
         self.assertIn("/api/todos/completed", js)
 
+    def test_index_contains_inline_edit_support(self) -> None:
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn("todo-edit-btn", js)
+        self.assertIn("todo-edit-input", js)
+        self.assertIn("dblclick", js)
+        self.assertIn("Escape", js)
+        self.assertIn("Enter", js)
+        self.assertIn("/api/todos/", js)
+        self.assertIn("PATCH", js)
+
+        css_status, _, css_bytes = self._request("GET", "/static/styles.css")
+        self.assertEqual(css_status, 200)
+        css = css_bytes.decode("utf-8")
+
+        self.assertIn(".todo-edit-btn", css)
+        self.assertIn(".todo-edit-input", css)
+        self.assertIn(".todo-inline-error", css)
+
     def test_post_validation_errors(self) -> None:
         for payload, raw_body in (
             (None, None),

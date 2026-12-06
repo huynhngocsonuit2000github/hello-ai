@@ -68,106 +68,285 @@
   }
 
   function createTodoElement(todo) {
-    const titleText = typeof todo.title === "string" ? todo.title : "";
-    const isPending = pendingTodoIds.has(todo.id);
-
     const item = document.createElement("li");
-    item.className = todo.completed ? "todo-item is-completed" : "todo-item";
     item.dataset.todoId = String(todo.id);
 
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "todo-checkbox";
-    checkbox.checked = Boolean(todo.completed);
-    checkbox.disabled = isPending;
-    checkbox.setAttribute("aria-label", `Toggle ${titleText}`);
+    function renderViewMode() {
+      const titleText = typeof todo.title === "string" ? todo.title : "";
+      const isPending = pendingTodoIds.has(todo.id);
 
-    const title = document.createElement("span");
-    title.className = "todo-title";
-    title.textContent = titleText;
+      item.className = todo.completed ? "todo-item is-completed" : "todo-item";
+      item.textContent = "";
 
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "todo-delete";
-    deleteButton.textContent = "Delete";
-    deleteButton.disabled = isPending;
-    deleteButton.setAttribute("aria-label", `Delete ${titleText}`);
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "todo-checkbox";
+      checkbox.checked = Boolean(todo.completed);
+      checkbox.disabled = isPending;
+      checkbox.setAttribute("aria-label", `Toggle ${titleText}`);
 
-    checkbox.addEventListener("change", async () => {
-      if (pendingTodoIds.has(todo.id)) {
-        checkbox.checked = Boolean(todo.completed);
-        return;
-      }
+      const title = document.createElement("span");
+      title.className = "todo-title";
+      title.textContent = titleText;
+      title.title = "Double-click to edit";
+      title.addEventListener("dblclick", enterEditMode);
 
-      const nextCompleted = checkbox.checked;
-      pendingTodoIds.add(todo.id);
-      checkbox.disabled = true;
-      deleteButton.disabled = true;
-      clearStatus();
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "todo-edit-btn";
+      editButton.textContent = "Edit";
+      editButton.disabled = isPending;
+      editButton.setAttribute("aria-label", `Edit ${titleText}`);
+      editButton.addEventListener("click", enterEditMode);
 
-      try {
-        const updated = await apiRequest(
-          `/api/todos/${encodeURIComponent(todo.id)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ completed: nextCompleted }),
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "todo-delete";
+      deleteButton.textContent = "Delete";
+      deleteButton.disabled = isPending;
+      deleteButton.setAttribute("aria-label", `Delete ${titleText}`);
+
+      checkbox.addEventListener("change", async () => {
+        if (pendingTodoIds.has(todo.id)) {
+          checkbox.checked = Boolean(todo.completed);
+          return;
+        }
+
+        const nextCompleted = checkbox.checked;
+        pendingTodoIds.add(todo.id);
+        checkbox.disabled = true;
+        editButton.disabled = true;
+        deleteButton.disabled = true;
+        clearStatus();
+
+        try {
+          const updated = await apiRequest(
+            `/api/todos/${encodeURIComponent(todo.id)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ completed: nextCompleted }),
+            }
+          );
+
+          todos = todos.map((entry) =>
+            entry.id === todo.id
+              ? isValidTodo(updated)
+                ? updated
+                : { ...entry, completed: nextCompleted }
+              : entry
+          );
+          pendingTodoIds.delete(todo.id);
+          renderTodos();
+        } catch (err) {
+          pendingTodoIds.delete(todo.id);
+          if (checkbox.isConnected) {
+            checkbox.checked = !nextCompleted;
+            checkbox.disabled = false;
+            editButton.disabled = false;
+            deleteButton.disabled = false;
+          } else {
+            renderTodos();
           }
-        );
-
-        todos = todos.map((entry) =>
-          entry.id === todo.id
-            ? isValidTodo(updated)
-              ? updated
-              : { ...entry, completed: nextCompleted }
-            : entry
-        );
-        pendingTodoIds.delete(todo.id);
-        renderTodos();
-      } catch (err) {
-        pendingTodoIds.delete(todo.id);
-        if (checkbox.isConnected) {
-          checkbox.checked = !nextCompleted;
-          checkbox.disabled = false;
-          deleteButton.disabled = false;
-        } else {
-          renderTodos();
+          showError(err.message || "Failed to update todo.");
         }
-        showError(err.message || "Failed to update todo.");
-      }
-    });
+      });
 
-    deleteButton.addEventListener("click", async () => {
-      if (pendingTodoIds.has(todo.id)) {
+      deleteButton.addEventListener("click", async () => {
+        if (pendingTodoIds.has(todo.id)) {
+          return;
+        }
+
+        pendingTodoIds.add(todo.id);
+        checkbox.disabled = true;
+        editButton.disabled = true;
+        deleteButton.disabled = true;
+        clearStatus();
+
+        try {
+          await apiRequest(`/api/todos/${encodeURIComponent(todo.id)}`, {
+            method: "DELETE",
+          });
+
+          todos = todos.filter((entry) => entry.id !== todo.id);
+          pendingTodoIds.delete(todo.id);
+          renderTodos();
+        } catch (err) {
+          pendingTodoIds.delete(todo.id);
+          if (deleteButton.isConnected) {
+            checkbox.disabled = false;
+            editButton.disabled = false;
+            deleteButton.disabled = false;
+          } else {
+            renderTodos();
+          }
+          showError(err.message || "Failed to delete todo.");
+        }
+      });
+
+      item.append(checkbox, title, editButton, deleteButton);
+    }
+
+    function enterEditMode() {
+      if (
+        pendingTodoIds.has(todo.id) ||
+        item.classList.contains("todo-item--editing")
+      ) {
         return;
       }
 
-      pendingTodoIds.add(todo.id);
-      checkbox.disabled = true;
-      deleteButton.disabled = true;
-      clearStatus();
+      item.className = todo.completed
+        ? "todo-item is-completed todo-item--editing"
+        : "todo-item todo-item--editing";
+      item.textContent = "";
 
-      try {
-        await apiRequest(`/api/todos/${encodeURIComponent(todo.id)}`, {
-          method: "DELETE",
-        });
+      const container = document.createElement("div");
+      container.className = "todo-edit-container";
 
-        todos = todos.filter((entry) => entry.id !== todo.id);
-        pendingTodoIds.delete(todo.id);
-        renderTodos();
-      } catch (err) {
-        pendingTodoIds.delete(todo.id);
-        if (deleteButton.isConnected) {
-          checkbox.disabled = false;
-          deleteButton.disabled = false;
-        } else {
-          renderTodos();
+      const editInput = document.createElement("input");
+      editInput.type = "text";
+      editInput.className = "todo-edit-input";
+      editInput.setAttribute("aria-label", "Edit todo title");
+      editInput.value = typeof todo.title === "string" ? todo.title : "";
+
+      const inlineError = document.createElement("p");
+      inlineError.className = "todo-inline-error";
+      inlineError.setAttribute("role", "alert");
+      inlineError.hidden = true;
+
+      let isSaving = false;
+      let isClosed = false;
+
+      function setInlineError(message) {
+        if (!message) {
+          inlineError.textContent = "";
+          inlineError.hidden = true;
+          editInput.classList.remove("todo-edit-input--invalid");
+          editInput.removeAttribute("aria-invalid");
+          return;
         }
-        showError(err.message || "Failed to delete todo.");
+        inlineError.textContent = message;
+        inlineError.hidden = false;
+        editInput.classList.add("todo-edit-input--invalid");
+        editInput.setAttribute("aria-invalid", "true");
       }
-    });
 
-    item.append(checkbox, title, deleteButton);
+      function cancelEdit() {
+        if (isSaving || isClosed) {
+          return;
+        }
+        isClosed = true;
+        renderViewMode();
+      }
+
+      async function commitEdit(fromEnter) {
+        if (isSaving || isClosed) {
+          return;
+        }
+
+        const nextTitle = editInput.value.trim();
+        if (!nextTitle) {
+          setInlineError("Todo title cannot be empty.");
+          if (fromEnter) {
+            editInput.focus();
+          }
+          return;
+        }
+
+        isSaving = true;
+        pendingTodoIds.add(todo.id);
+        setInlineError("");
+        clearStatus();
+        editInput.disabled = true;
+
+        try {
+          const updated = await apiRequest(
+            `/api/todos/${encodeURIComponent(String(todo.id))}`,
+            {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify({ title: nextTitle }),
+            }
+          );
+
+          pendingTodoIds.delete(todo.id);
+          const updatedTitle =
+            updated && typeof updated.title === "string"
+              ? updated.title
+              : nextTitle;
+          const updatedCompleted =
+            updated && typeof updated.completed === "boolean"
+              ? updated.completed
+              : todo.completed;
+
+          todo.title = updatedTitle;
+          todo.completed = updatedCompleted;
+          todos = todos.map((entry) =>
+            entry.id === todo.id
+              ? isValidTodo(updated)
+                ? updated
+                : { ...entry, title: updatedTitle, completed: updatedCompleted }
+              : entry
+          );
+
+          isClosed = true;
+          if (item.isConnected) {
+            renderViewMode();
+            updateCompletedSummary();
+          } else {
+            renderTodos();
+          }
+        } catch (err) {
+          pendingTodoIds.delete(todo.id);
+          isSaving = false;
+          editInput.disabled = false;
+          setInlineError(
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to update todo."
+          );
+          if (fromEnter) {
+            editInput.focus();
+          }
+        }
+      }
+
+      editInput.addEventListener("input", () => {
+        if (!inlineError.hidden) {
+          setInlineError("");
+        }
+      });
+
+      editInput.addEventListener("keydown", (event) => {
+        if (event.isComposing) {
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          cancelEdit();
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitEdit(true);
+        }
+      });
+
+      editInput.addEventListener("blur", () => {
+        commitEdit(false);
+      });
+
+      container.append(editInput, inlineError);
+      item.append(container);
+
+      editInput.focus();
+      editInput.select();
+    }
+
+    renderViewMode();
     return item;
   }
 
