@@ -413,6 +413,19 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertEqual(again_status, 200)
         self.assertEqual(again_body, {"deleted": 0})
 
+    def test_index_contains_clear_completed_button(self) -> None:
+        status, _, html_bytes = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
+
+        self.assertIn("Clear completed", html)
+
+        js_status, _, js_bytes = self._request("GET", "/static/app.js")
+        self.assertEqual(js_status, 200)
+        js = js_bytes.decode("utf-8")
+
+        self.assertIn("/api/todos/completed", js)
+
     def test_post_validation_errors(self) -> None:
         for payload, raw_body in (
             (None, None),

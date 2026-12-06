@@ -5,9 +5,12 @@
   const statusMessage = document.getElementById("status-message");
   const emptyState = document.getElementById("empty-state");
   const todoList = document.getElementById("todo-list");
+  const completedCountEl = document.getElementById("completed-count");
+  const clearCompletedButton = document.getElementById("clear-completed-btn");
 
   let todos = [];
   let isSubmitting = false;
+  let isClearingCompleted = false;
   const pendingTodoIds = new Set();
 
   function isValidTodo(value) {
@@ -168,6 +171,21 @@
     return item;
   }
 
+  function updateCompletedSummary() {
+    let completedCount = 0;
+    for (const todo of todos) {
+      if (todo && todo.completed) {
+        completedCount += 1;
+      }
+    }
+    if (completedCountEl) {
+      completedCountEl.textContent = `${completedCount} completed`;
+    }
+    if (clearCompletedButton) {
+      clearCompletedButton.disabled = isClearingCompleted || completedCount === 0;
+    }
+  }
+
   function renderTodos() {
     todoList.textContent = "";
     emptyState.hidden = todos.length > 0;
@@ -175,6 +193,7 @@
     for (const todo of todos) {
       todoList.appendChild(createTodoElement(todo));
     }
+    updateCompletedSummary();
   }
 
   async function loadTodos() {
@@ -229,6 +248,36 @@
       submitButton.disabled = false;
     }
   });
+
+  if (clearCompletedButton) {
+    clearCompletedButton.addEventListener("click", async () => {
+      if (isClearingCompleted || clearCompletedButton.disabled) {
+        return;
+      }
+
+      isClearingCompleted = true;
+      clearCompletedButton.disabled = true;
+      clearStatus();
+
+      try {
+        await apiRequest("/api/todos/completed", {
+          method: "DELETE",
+          headers: { Accept: "application/json" },
+        });
+        todos = todos.filter((entry) => !entry.completed);
+        renderTodos();
+      } catch (err) {
+        showError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to clear completed todos."
+        );
+      } finally {
+        isClearingCompleted = false;
+        updateCompletedSummary();
+      }
+    });
+  }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", loadTodos);
