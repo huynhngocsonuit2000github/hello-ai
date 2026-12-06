@@ -24,6 +24,7 @@ TODO_DB_PATH=/tmp/todos.db python app.py
 
 - `GET /health` — returns `200` with `{"status":"ok"}`
 - `GET /api/todos` — returns `200` with `{"items":[...]}` ordered newest first
+- `GET /api/todos/stats` — returns `200` with `{"total":N,"active":A,"completed":C}`
 - `POST /api/todos` — creates a todo from `{"title": "..."}` and returns `201`
 - `PATCH /api/todos/<id>` — updates `title` and/or `completed` and returns `200`
 - `DELETE /api/todos/completed` — deletes all completed todos and returns `200`
