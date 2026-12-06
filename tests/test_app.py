@@ -112,6 +112,12 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(content_type, "text/plain; charset=utf-8")
         self.assertEqual(body, b"User-agent: *\nDisallow:\n")
 
+    def test_version_endpoint(self) -> None:
+        status, body, content_type = self._request("GET", "/version")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(body, {"version": "1.0.0"})
+
     def test_index_page_includes_filters_and_counter(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
             status = resp.status
@@ -392,6 +398,17 @@ class TodoApiTests(unittest.TestCase):
 
         self.assertIn('id="todo-search-input"', html)
         self.assertIn("/api/todos?q=", html)
+
+    def test_index_contains_app_footer(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(
+                resp.headers.get("Content-Type", ""),
+                "text/html; charset=utf-8",
+            )
+            html = resp.read().decode("utf-8")
+
+        self.assertIn('<footer class="app-footer">Todo App v1.0.0</footer>', html)
 
     def test_toggle_all_todos(self) -> None:
         empty_status, empty_body, empty_ct = self._request(
