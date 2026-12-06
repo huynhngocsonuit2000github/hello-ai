@@ -21,6 +21,17 @@ def _parse_non_empty_title(raw_title: Any) -> Optional[str]:
     return title if title else None
 
 
+def _parse_todo_id(path: str) -> Optional[int]:
+    """Extract an integer todo ID from /api/todos/{id}, or return None."""
+    prefix = "/api/todos/"
+    if not path.startswith(prefix):
+        return None
+    raw_id = path[len(prefix):]
+    if not raw_id or not raw_id.isascii() or not raw_id.isdigit():
+        return None
+    return int(raw_id)
+
+
 def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
     """Return a sort key ordering todos by creation time and id."""
     raw_created_at = todo.get("created_at")
@@ -137,6 +148,13 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         self._send_json(200, todo)
 
+    def _handle_delete_todo(self, todo_id: int) -> None:
+        """Delete a todo item by id or respond with 404 if not found."""
+        if not todo_store.delete_todo(todo_id):
+            self._send_json(404, {"error": "not found"})
+            return
+        self._send_json(200, {"deleted": True})
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -169,6 +187,15 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._handle_update_todo(int(match.group(1)))
             return
         self._send_json(404, {"error": "not found"})
+
+    def do_DELETE(self) -> None:
+        """Handle DELETE requests."""
+        path = urlparse(self.path).path
+        todo_id = _parse_todo_id(path)
+        if todo_id is None:
+            self._send_json(404, {"error": "not found"})
+            return
+        self._handle_delete_todo(todo_id)
 
 
 def run(host: str = "0.0.0.0", port: int = 8080) -> None:
