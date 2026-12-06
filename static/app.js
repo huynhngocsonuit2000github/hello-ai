@@ -6,6 +6,7 @@
   const searchInput = document.getElementById("todo-search");
   const filterButtons = Array.from(document.querySelectorAll(".filter-btn"));
   const statusMessage = document.getElementById("status-message");
+  const todoCountEl = document.getElementById("todo-count");
   const emptyState = document.getElementById("empty-state");
   const todoList = document.getElementById("todo-list");
   const completedCountEl = document.getElementById("completed-count");
@@ -123,9 +124,14 @@
     return "No todos match the current filter.";
   }
 
+  function formatRemainingCount(count) {
+    return `${count} ${count === 1 ? "item" : "items"} left`;
+  }
+
   function updateFilterButtons() {
     for (const button of filterButtons) {
       const isSelected = button.dataset.filter === activeFilter;
+      button.classList.toggle("active", isSelected);
       button.classList.toggle("is-active", isSelected);
       button.setAttribute("aria-pressed", String(isSelected));
     }
@@ -466,17 +472,26 @@
   }
 
   function updateCompletedSummary() {
+    let totalCount = 0;
     let completedCount = 0;
     for (const todo of todos) {
-      if (todo && todo.completed) {
+      if (!todo) {
+        continue;
+      }
+      totalCount += 1;
+      if (todo.completed) {
         completedCount += 1;
       }
+    }
+    const activeCount = totalCount - completedCount;
+    if (todoCountEl) {
+      todoCountEl.textContent = formatRemainingCount(activeCount);
     }
     if (completedCountEl) {
       completedCountEl.textContent = `${completedCount} completed`;
     }
     if (toggleAllButton) {
-      toggleAllButton.disabled = isTogglingAll || todos.length === 0;
+      toggleAllButton.disabled = isTogglingAll || totalCount === 0;
     }
     if (clearCompletedButton) {
       clearCompletedButton.disabled = isClearingCompleted || completedCount === 0;

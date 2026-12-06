@@ -20,6 +20,7 @@
           name="title"
           type="text"
           placeholder="What needs to be done?"
+          aria-label="New todo"
           autocomplete="off"
         />
         <label class="sr-only" for="todo-priority">Priority</label>
@@ -46,16 +47,36 @@
           placeholder="Search todos (press /)"
           aria-label="Search todos"
         />
-        <div class="filter-group" role="group" aria-label="Filter todos">
+      </div>
+
+      <div
+        id="status-message"
+        class="status-message"
+        role="alert"
+        hidden
+      ></div>
+
+      <div class="toolbar">
+        <span
+          id="todo-count"
+          class="todo-count"
+          data-testid="todo-count"
+          aria-live="polite"
+        >
+          0 items left
+        </span>
+        <div class="filters filter-group" role="group" aria-label="Filter todos">
           <button
+            id="filter-all"
             type="button"
-            class="filter-btn is-active"
+            class="filter-btn active is-active"
             data-filter="all"
             aria-pressed="true"
           >
             All
           </button>
           <button
+            id="filter-active"
             type="button"
             class="filter-btn"
             data-filter="active"
@@ -64,6 +85,7 @@
             Active
           </button>
           <button
+            id="filter-completed"
             type="button"
             class="filter-btn"
             data-filter="completed"
@@ -73,13 +95,6 @@
           </button>
         </div>
       </div>
-
-      <div
-        id="status-message"
-        class="status-message"
-        role="alert"
-        hidden
-      ></div>
 
       <p id="empty-state" class="empty-state" aria-live="polite" hidden>
         No todos yet. Add one above!

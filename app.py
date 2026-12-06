@@ -324,6 +324,10 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._handle_update_todo(todo_id)
 
+    def do_PUT(self) -> None:
+        """Handle PUT requests."""
+        self.do_PATCH()
+
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
         path = urlparse(self.path).path

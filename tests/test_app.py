@@ -107,6 +107,21 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data, {"status": "ok"})
 
+    def test_index_page_includes_filters_and_counter(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            status = resp.status
+            content_type = resp.headers.get("Content-Type", "")
+            html = resp.read().decode("utf-8")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/html; charset=utf-8")
+        self.assertIn('id="todo-count"', html)
+        self.assertIn("0 items left", html)
+        self.assertIn('data-filter="all"', html)
+        self.assertIn('data-filter="active"', html)
+        self.assertIn('data-filter="completed"', html)
+        self.assertIn("filter-btn active", html)
+
     def test_list_todos_empty_with_temp_db(self) -> None:
         status, data = self._request_json("GET", "/api/todos")
         self.assertEqual(status, 200)

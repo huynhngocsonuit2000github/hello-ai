@@ -134,6 +134,24 @@ body {
   border-color: var(--primary);
 }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.todo-count {
+  font-size: 0.9rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .filter-group {
   display: inline-flex;
   gap: 0.25rem;
@@ -161,6 +179,7 @@ body {
   outline-offset: 2px;
 }
 
+.filter-btn.active,
 .filter-btn.is-active {
   color: #ffffff;
   background: var(--primary);
