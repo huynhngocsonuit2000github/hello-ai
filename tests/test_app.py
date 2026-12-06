@@ -349,6 +349,19 @@ class TodoApiTests(unittest.TestCase):
         self.assertIn('event.key === "Enter"', html)
         self.assertIn("getEmptyStateMessage", html)
 
+    def test_index_contains_inline_edit_support(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn("todo-edit-btn", html)
+        self.assertIn("todo-edit-input", html)
+        self.assertIn("dblclick", html)
+        self.assertIn("Escape", html)
+        self.assertIn("Enter", html)
+        self.assertIn("/api/todos/", html)
+        self.assertIn("PATCH", html)
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),
