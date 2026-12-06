@@ -88,6 +88,7 @@
     deleteButton.className = "todo-delete";
     deleteButton.textContent = "Delete";
     deleteButton.disabled = isPending;
+    deleteButton.setAttribute("aria-label", `Delete ${titleText}`);
 
     checkbox.addEventListener("change", async () => {
       if (pendingTodoIds.has(todo.id)) {

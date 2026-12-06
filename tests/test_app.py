@@ -141,6 +141,24 @@ class TodoAppServerTests(unittest.TestCase):
         self.assertTrue(patched["completed"])
         self.assertEqual(patched["title"], "Buy milk")
 
+        status, retitled = self._request_json(
+            "PATCH",
+            f"/api/todos/{first['id']}",
+            {"title": "  Buy oat milk  "},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(retitled["title"], "Buy oat milk")
+        self.assertTrue(retitled["completed"])
+
+        status, both_updated = self._request_json(
+            "PATCH",
+            f"/api/todos/{second['id']}",
+            {"title": "Walk dog at park", "completed": True},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(both_updated["title"], "Walk dog at park")
+        self.assertTrue(both_updated["completed"])
+
         # Restart the HTTP server to verify persistence in SQLite.
         self._stop_server()
         self._start_server()
@@ -148,6 +166,9 @@ class TodoAppServerTests(unittest.TestCase):
         status, listed = self._request_json("GET", "/api/todos")
         self.assertEqual(status, 200)
         self.assertEqual([item["id"] for item in listed["items"]], [second["id"], first["id"]])
+        self.assertEqual(listed["items"][0]["title"], "Walk dog at park")
+        self.assertTrue(listed["items"][0]["completed"])
+        self.assertEqual(listed["items"][1]["title"], "Buy oat milk")
         self.assertTrue(listed["items"][1]["completed"])
 
         status, deleted = self._request_json("DELETE", f"/api/todos/{first['id']}")
@@ -229,6 +250,8 @@ class TodoAppServerTests(unittest.TestCase):
         status, data = self._request_json("DELETE", "/api/todos/999999")
         self.assertEqual(status, 404)
         self.assertEqual(data, {"error": "todo not found"})
+
+        self.assertIsNone(app._INT_ID_RE.fullmatch("\u0661"))
 
 
 if __name__ == "__main__":
