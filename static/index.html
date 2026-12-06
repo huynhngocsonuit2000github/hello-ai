@@ -395,6 +395,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: 0.75rem;
       margin-top: 1rem;
       padding-top: 1rem;
@@ -406,9 +407,16 @@
       color: #6b7280;
     }
 
-    .clear-completed-btn {
+    .todo-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .todo-secondary-btn {
       flex: 0 0 auto;
-      padding: 0.5rem 0.875rem;
+      padding: 0.375rem 0.75rem;
       font: inherit;
       font-size: 0.875rem;
       font-weight: 500;
@@ -419,18 +427,18 @@
       cursor: pointer;
     }
 
-    .clear-completed-btn:hover:not(:disabled) {
+    .todo-secondary-btn:hover:not(:disabled) {
       color: #111827;
       background-color: #f9fafb;
       border-color: #9ca3af;
     }
 
-    .clear-completed-btn:focus-visible {
+    .todo-secondary-btn:focus-visible {
       outline: 2px solid #2563eb;
       outline-offset: 2px;
     }
 
-    .clear-completed-btn:disabled {
+    .todo-secondary-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
     }
@@ -464,7 +472,12 @@
         align-items: stretch;
       }
 
-      .clear-completed-btn {
+      .todo-actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .todo-secondary-btn {
         width: 100%;
       }
     }
@@ -516,12 +529,20 @@
 
     <footer id="todo-footer" class="todo-footer">
       <span id="completed-count" class="todo-summary">0 completed</span>
-      <button
-        id="clear-completed-btn"
-        class="clear-completed-btn"
-        type="button"
-        disabled
-      >Clear completed</button>
+      <div class="todo-actions">
+        <button
+          id="toggle-all-btn"
+          class="todo-secondary-btn toggle-all-btn"
+          type="button"
+          disabled
+        >Toggle all</button>
+        <button
+          id="clear-completed-btn"
+          class="todo-secondary-btn clear-completed-btn"
+          type="button"
+          disabled
+        >Clear completed</button>
+      </div>
     </footer>
   </main>
 
@@ -537,6 +558,7 @@
       const listEl = document.getElementById("todo-list");
       const emptyEl = document.getElementById("empty-state");
       const completedCountEl = document.getElementById("completed-count");
+      const toggleAllButton = document.getElementById("toggle-all-btn");
       const clearCompletedButton = document.getElementById("clear-completed-btn");
 
       const PRIORITY_LABELS = {
@@ -547,6 +569,7 @@
 
       let todos = [];
       let currentFilter = "all";
+      let hasTodos = false;
       let hasCompletedTodos = false;
 
       function normalizePriority(rawPriority) {
@@ -807,8 +830,10 @@
         const activeCount = todos.length - completedCount;
         countEl.textContent = formatRemainingCount(activeCount);
 
+        hasTodos = todos.length > 0;
         hasCompletedTodos = completedCount > 0;
         completedCountEl.textContent = `${completedCount} completed`;
+        toggleAllButton.disabled = !hasTodos;
         clearCompletedButton.disabled = !hasCompletedTodos;
 
         for (const btn of filterBtns) {
@@ -943,17 +968,17 @@
         });
       }
 
-      clearCompletedButton.addEventListener("click", async () => {
-        if (clearCompletedButton.disabled) {
+      async function runTodoAction(button, url, method, fallbackError, getDisabled) {
+        if (button.disabled) {
           return;
         }
 
-        clearCompletedButton.disabled = true;
+        button.disabled = true;
         showError("");
 
         try {
-          const response = await fetch("/api/todos/completed", {
-            method: "DELETE",
+          const response = await fetch(url, {
+            method,
             headers: { Accept: "application/json" }
           });
           let data = null;
@@ -962,16 +987,38 @@
             data = await response.json();
           }
           if (!response.ok) {
-            throw new Error((data && data.error) || "Failed to clear completed todos.");
+            throw new Error((data && data.error) || fallbackError);
           }
           await loadTodos();
         } catch (err) {
-          showError(
-            err instanceof Error ? err.message : "Failed to clear completed todos."
-          );
+          showError(err instanceof Error ? err.message : fallbackError);
         } finally {
-          clearCompletedButton.disabled = !hasCompletedTodos;
+          button.disabled = getDisabled();
         }
+      }
+
+      toggleAllButton.addEventListener("click", function () {
+        runTodoAction(
+          toggleAllButton,
+          "/api/todos/toggle-all",
+          "POST",
+          "Failed to toggle todos.",
+          function () {
+            return !hasTodos;
+          }
+        );
+      });
+
+      clearCompletedButton.addEventListener("click", function () {
+        runTodoAction(
+          clearCompletedButton,
+          "/api/todos/completed",
+          "DELETE",
+          "Failed to clear completed todos.",
+          function () {
+            return !hasCompletedTodos;
+          }
+        );
       });
 
       loadTodos();

@@ -231,6 +231,11 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         deleted_count = todo_store.delete_completed_todos()
         self._send_json(200, {"deleted": deleted_count})
 
+    def _handle_toggle_all_todos(self) -> None:
+        """Toggle all todo items between completed and active and return the updated count."""
+        updated_count = todo_store.toggle_all_todos()
+        self._send_json(200, {"updated": updated_count})
+
     def _handle_todo_stats(self) -> None:
         """Compute and return total, active, and completed todo counts."""
         todos = todo_store.list_todos()
@@ -273,6 +278,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/todos":
             self._handle_create_todo()
+            return
+        if path == "/api/todos/toggle-all":
+            self._handle_toggle_all_todos()
             return
         self._send_json(404, {"error": "not found"})
 

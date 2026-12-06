@@ -350,6 +350,59 @@ class TodoApiTests(unittest.TestCase):
         self.assertIn("Clear completed", html)
         self.assertIn("/api/todos/completed", html)
 
+    def test_toggle_all_todos(self) -> None:
+        empty_status, empty_body, empty_ct = self._request(
+            "POST",
+            "/api/todos/toggle-all",
+        )
+        self.assertEqual(empty_status, 200)
+        self.assertEqual(empty_ct, "application/json")
+        self.assertEqual(empty_body, {"updated": 0})
+
+        _, first, _ = self._request("POST", "/api/todos", payload={"title": "First"})
+        _, second, _ = self._request("POST", "/api/todos", payload={"title": "Second"})
+
+        status1, body1, ct1 = self._request("POST", "/api/todos/toggle-all")
+        self.assertEqual(status1, 200)
+        self.assertEqual(ct1, "application/json")
+        self.assertEqual(body1, {"updated": 2})
+
+        _, list1, _ = self._request("GET", "/api/todos")
+        self.assertTrue(all(item["completed"] is True for item in list1["items"]))
+        self._assert_stats(2, 0, 2)
+
+        status2, body2, _ = self._request("POST", "/api/todos/toggle-all")
+        self.assertEqual(status2, 200)
+        self.assertEqual(body2, {"updated": 2})
+
+        _, list2, _ = self._request("GET", "/api/todos")
+        self.assertTrue(all(item["completed"] is False for item in list2["items"]))
+        self._assert_stats(2, 2, 0)
+
+        self._request(
+            "PATCH",
+            f"/api/todos/{first['id']}",
+            payload={"completed": True},
+        )
+        status3, body3, _ = self._request("POST", "/api/todos/toggle-all")
+        self.assertEqual(status3, 200)
+        self.assertEqual(body3, {"updated": 1})
+
+        _, list3, _ = self._request("GET", "/api/todos")
+        self.assertEqual(
+            {item["id"]: item["completed"] for item in list3["items"]},
+            {first["id"]: True, second["id"]: True},
+        )
+        self._assert_stats(2, 0, 2)
+
+    def test_index_contains_toggle_all_button(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn("Toggle all", html)
+        self.assertIn("/api/todos/toggle-all", html)
+
     def test_index_contains_priority_selector_and_badges(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
