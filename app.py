@@ -1,44 +1,40 @@
 """Minimal Python standard-library HTTP server entry point for the Todo application."""
 
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
+import todo_store
 
-class TodoStore:
-    """Thread-safe in-memory storage for todo items."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._todos: List[Dict[str, Any]] = []
-        self._next_id = 1
-
-    def create(self, title: str) -> Dict[str, Any]:
-        """Create and store a new todo item with completed set to False."""
-        with self._lock:
-            todo: Dict[str, Any] = {
-                "id": self._next_id,
-                "title": title,
-                "completed": False,
-            }
-            self._todos.append(todo)
-            self._next_id += 1
-            return dict(todo)
+_MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
 
 
-_DEFAULT_TODO_STORE = TodoStore()
+def _todo_sort_key(todo: Dict[str, Any]) -> Tuple[int, datetime, str, int]:
+    """Return a sort key ordering todos by creation time and id."""
+    raw_created_at = todo.get("created_at")
+    created_at = str(raw_created_at) if raw_created_at is not None else ""
+    normalized = f"{created_at[:-1]}+00:00" if created_at.endswith("Z") else created_at
+    try:
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        created_dt = parsed.astimezone(timezone.utc)
+        has_valid_date = 1
+    except ValueError:
+        created_dt = _MIN_UTC_DATETIME
+        has_valid_date = 0
+
+    raw_id = todo.get("id")
+    todo_id = raw_id if isinstance(raw_id, int) and not isinstance(raw_id, bool) else 0
+    return (has_valid_date, created_dt, created_at, todo_id)
 
 
 class TodoHTTPServer(ThreadingHTTPServer):
     """Threaded HTTP server with address reuse enabled."""
 
     allow_reuse_address = True
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self.todo_store = TodoStore()
-        super().__init__(*args, **kwargs)
 
 
 class TodoRequestHandler(BaseHTTPRequestHandler):
@@ -98,8 +94,7 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "title is required"})
             return
 
-        store = getattr(self.server, "todo_store", _DEFAULT_TODO_STORE)
-        todo = store.create(title)
+        todo = todo_store.create_todo(title)
         self._send_json(201, todo)
 
     def do_GET(self) -> None:
@@ -107,6 +102,14 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/health":
             self._send_json(200, {"status": "ok"})
+            return
+        if path == "/api/todos":
+            items = sorted(
+                todo_store.list_todos(),
+                key=_todo_sort_key,
+                reverse=True,
+            )
+            self._send_json(200, {"items": items})
             return
         self._send_json(404, {"error": "not found"})
 
