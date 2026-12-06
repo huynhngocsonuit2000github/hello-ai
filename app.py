@@ -21,6 +21,14 @@ _STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
 }
 
 
+def _parse_non_empty_title(raw_title: Any) -> Optional[str]:
+    """Return a stripped non-empty title string, or None if invalid."""
+    if not isinstance(raw_title, str):
+        return None
+    title = raw_title.strip()
+    return title if title else None
+
+
 def _parse_todo_id(path: str) -> Optional[int]:
     """Extract an integer todo ID from /api/todos/{id}, or return None."""
     prefix = "/api/todos/"
@@ -129,12 +137,8 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
     def _validate_title(self, raw_title: Any) -> Optional[str]:
         """Validate and trim a todo title, or send a 400 error and return None."""
-        if not isinstance(raw_title, str):
-            self._send_json(400, {"error": "title is required"})
-            return None
-
-        title = raw_title.strip()
-        if not title:
+        title = _parse_non_empty_title(raw_title)
+        if title is None:
             self._send_json(400, {"error": "title is required"})
             return None
 
@@ -218,6 +222,21 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"deleted": True, "id": todo_id})
 
+    def _handle_todo_stats(self) -> None:
+        """Compute and return total, active, and completed todo counts."""
+        todos = todo_store.list_todos()
+        total = len(todos)
+        completed = sum(1 for todo in todos if bool(todo.get("completed")))
+        active = total - completed
+        self._send_json(
+            200,
+            {
+                "total": total,
+                "active": active,
+                "completed": completed,
+            },
+        )
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -231,6 +250,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
                 reverse=True,
             )
             self._send_json(200, {"items": items})
+            return
+        if path == "/api/todos/stats":
+            self._handle_todo_stats()
             return
         static_target = _STATIC_ROUTES.get(path)
         if static_target is not None:
