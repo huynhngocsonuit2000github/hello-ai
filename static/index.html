@@ -22,6 +22,17 @@
           placeholder="What needs to be done?"
           autocomplete="off"
         />
+        <label class="sr-only" for="todo-priority">Priority</label>
+        <select
+          id="todo-priority"
+          class="todo-priority"
+          name="priority"
+          aria-label="Priority"
+        >
+          <option value="low">Low</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High</option>
+        </select>
         <button id="todo-submit" type="submit">Add</button>
       </form>
 

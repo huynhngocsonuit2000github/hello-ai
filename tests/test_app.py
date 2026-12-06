@@ -426,6 +426,20 @@ class TodoAppServerTests(unittest.TestCase):
 
         self.assertIn("/api/todos/completed", js)
 
+    def test_index_contains_priority_selector_and_badges(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn('<select', html)
+        self.assertIn('id="todo-priority"', html)
+        self.assertIn('<option value="low">Low</option>', html)
+        self.assertIn('<option value="medium" selected>Medium</option>', html)
+        self.assertIn('<option value="high">High</option>', html)
+        self.assertIn("priority-badge--low", html)
+        self.assertIn("priority-badge--medium", html)
+        self.assertIn("priority-badge--high", html)
+
     def test_index_contains_inline_edit_support(self) -> None:
         js_status, _, js_bytes = self._request("GET", "/static/app.js")
         self.assertEqual(js_status, 200)

@@ -1,6 +1,7 @@
 (() => {
   const form = document.getElementById("todo-form");
   const input = document.getElementById("todo-input");
+  const prioritySelect = document.getElementById("todo-priority");
   const submitButton = document.getElementById("todo-submit");
   const statusMessage = document.getElementById("status-message");
   const emptyState = document.getElementById("empty-state");
@@ -8,10 +9,22 @@
   const completedCountEl = document.getElementById("completed-count");
   const clearCompletedButton = document.getElementById("clear-completed-btn");
 
+  const PRIORITY_LABELS = {
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+  };
+
   let todos = [];
   let isSubmitting = false;
   let isClearingCompleted = false;
   const pendingTodoIds = new Set();
+
+  function normalizePriority(rawPriority) {
+    return Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, rawPriority)
+      ? rawPriority
+      : "medium";
+  }
 
   function isValidTodo(value) {
     return (
@@ -73,9 +86,13 @@
 
     function renderViewMode() {
       const titleText = typeof todo.title === "string" ? todo.title : "";
+      const priority = normalizePriority(todo.priority);
       const isPending = pendingTodoIds.has(todo.id);
 
-      item.className = todo.completed ? "todo-item is-completed" : "todo-item";
+      item.className = todo.completed
+        ? `todo-item is-completed todo-item--${priority}`
+        : `todo-item todo-item--${priority}`;
+      item.dataset.priority = priority;
       item.textContent = "";
 
       const checkbox = document.createElement("input");
@@ -90,6 +107,10 @@
       title.textContent = titleText;
       title.title = "Double-click to edit";
       title.addEventListener("dblclick", enterEditMode);
+
+      const badgeEl = document.createElement("span");
+      badgeEl.className = `priority-badge priority-badge--${priority}`;
+      badgeEl.textContent = PRIORITY_LABELS[priority];
 
       const editButton = document.createElement("button");
       editButton.type = "button";
@@ -184,7 +205,7 @@
         }
       });
 
-      item.append(checkbox, title, editButton, deleteButton);
+      item.append(checkbox, title, badgeEl, editButton, deleteButton);
     }
 
     function enterEditMode() {
@@ -195,9 +216,10 @@
         return;
       }
 
+      const priority = normalizePriority(todo.priority);
       item.className = todo.completed
-        ? "todo-item is-completed todo-item--editing"
-        : "todo-item todo-item--editing";
+        ? `todo-item is-completed todo-item--${priority} todo-item--editing`
+        : `todo-item todo-item--${priority} todo-item--editing`;
       item.textContent = "";
 
       const container = document.createElement("div");
@@ -281,14 +303,24 @@
             updated && typeof updated.completed === "boolean"
               ? updated.completed
               : todo.completed;
+          const updatedPriority =
+            updated && typeof updated.priority === "string"
+              ? normalizePriority(updated.priority)
+              : normalizePriority(todo.priority);
 
           todo.title = updatedTitle;
           todo.completed = updatedCompleted;
+          todo.priority = updatedPriority;
           todos = todos.map((entry) =>
             entry.id === todo.id
               ? isValidTodo(updated)
                 ? updated
-                : { ...entry, title: updatedTitle, completed: updatedCompleted }
+                : {
+                    ...entry,
+                    title: updatedTitle,
+                    completed: updatedCompleted,
+                    priority: updatedPriority,
+                  }
               : entry
           );
 
@@ -401,14 +433,20 @@
     clearStatus();
 
     const title = input.value;
+    const priority = prioritySelect
+      ? normalizePriority(prioritySelect.value)
+      : "medium";
     isSubmitting = true;
     submitButton.disabled = true;
+    if (prioritySelect) {
+      prioritySelect.disabled = true;
+    }
 
     try {
       const created = await apiRequest("/api/todos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ title, priority }),
       });
 
       if (isValidTodo(created)) {
@@ -419,12 +457,18 @@
       }
 
       input.value = "";
+      if (prioritySelect) {
+        prioritySelect.value = "medium";
+      }
       input.focus();
     } catch (err) {
       showError(err.message || "Failed to create todo.");
     } finally {
       isSubmitting = false;
       submitButton.disabled = false;
+      if (prioritySelect) {
+        prioritySelect.disabled = false;
+      }
     }
   });
 
