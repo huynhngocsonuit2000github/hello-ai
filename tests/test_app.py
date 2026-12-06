@@ -102,6 +102,12 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(content_type, "application/json")
         self.assertEqual(body, {"status": "ok"})
 
+    def test_version_endpoint(self) -> None:
+        status, body, content_type = self._request("GET", "/version")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(body, {"version": "1.0.0"})
+
     def test_index_page_includes_filters_and_counter(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
             status = resp.status

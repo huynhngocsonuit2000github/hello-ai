@@ -261,6 +261,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if path == "/version":
+            self._send_json(200, {"version": "1.0.0"})
+            return
         if path == "/api/time":
             self._send_json(200, {"utc": datetime.now(timezone.utc).isoformat()})
             return
