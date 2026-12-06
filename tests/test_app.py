@@ -102,6 +102,16 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(content_type, "application/json")
         self.assertEqual(body, {"status": "ok"})
 
+    def test_robots_txt_endpoint(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/robots.txt", timeout=5) as resp:
+            status = resp.status
+            content_type = resp.headers.get("Content-Type", "")
+            body = resp.read()
+
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/plain; charset=utf-8")
+        self.assertEqual(body, b"User-agent: *\nDisallow:\n")
+
     def test_index_page_includes_filters_and_counter(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
             status = resp.status
