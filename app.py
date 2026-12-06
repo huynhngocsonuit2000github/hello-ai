@@ -190,6 +190,21 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"deleted": True, "id": todo_id})
 
+    def _handle_todo_stats(self) -> None:
+        """Compute and return total, active, and completed todo counts."""
+        todos = todo_store.list_todos()
+        total = len(todos)
+        completed = sum(1 for todo in todos if bool(todo.get("completed")))
+        active = total - completed
+        self._send_json(
+            200,
+            {
+                "total": total,
+                "active": active,
+                "completed": completed,
+            },
+        )
+
     def do_GET(self) -> None:
         """Handle GET requests."""
         path = urlparse(self.path).path
@@ -206,6 +221,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
                 reverse=True,
             )
             self._send_json(200, {"items": items})
+            return
+        if path == "/api/todos/stats":
+            self._handle_todo_stats()
             return
         self._send_json(404, {"error": "not found"})
 
