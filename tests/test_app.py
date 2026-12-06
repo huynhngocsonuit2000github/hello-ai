@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -118,14 +119,16 @@ class TodoApiTests(unittest.TestCase):
         self.assertIsInstance(created1["id"], int)
         self.assertEqual(created1["title"], "Buy milk")
         self.assertIs(created1["completed"], False)
+        self.assertEqual(created1["priority"], "medium")
         self.assertIsInstance(created1["created_at"], str)
 
         status2, created2, _ = self._request(
             "POST",
             "/api/todos",
-            payload={"title": "Write tests"},
+            payload={"title": "Write tests", "priority": "high"},
         )
         self.assertEqual(status2, 201)
+        self.assertEqual(created2["priority"], "high")
         self.assertGreater(created2["id"], created1["id"])
 
         list_status, list_body, _ = self._request("GET", "/api/todos")
@@ -133,6 +136,10 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(
             [item["id"] for item in list_body["items"]],
             [created2["id"], created1["id"]],
+        )
+        self.assertEqual(
+            [item["priority"] for item in list_body["items"]],
+            ["high", "medium"],
         )
 
     def test_patch_todo_updates_title_and_completed(self) -> None:
@@ -153,20 +160,33 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(patched["id"], todo_id)
         self.assertEqual(patched["title"], "Initial task")
         self.assertIs(patched["completed"], True)
+        self.assertEqual(patched["priority"], "medium")
 
         patch_status2, patched2, _ = self._request(
             "PATCH",
             f"/api/todos/{todo_id}",
-            payload={"title": "  Updated task  ", "completed": False},
+            payload={"title": "  Updated task  ", "completed": False, "priority": "high"},
         )
         self.assertEqual(patch_status2, 200)
         self.assertEqual(patched2["title"], "Updated task")
         self.assertIs(patched2["completed"], False)
+        self.assertEqual(patched2["priority"], "high")
+
+        patch_status3, patched3, _ = self._request(
+            "PATCH",
+            f"/api/todos/{todo_id}",
+            payload={"priority": "low"},
+        )
+        self.assertEqual(patch_status3, 200)
+        self.assertEqual(patched3["title"], "Updated task")
+        self.assertIs(patched3["completed"], False)
+        self.assertEqual(patched3["priority"], "low")
 
         _, list_body, _ = self._request("GET", "/api/todos")
         self.assertEqual(len(list_body["items"]), 1)
         self.assertEqual(list_body["items"][0]["title"], "Updated task")
         self.assertIs(list_body["items"][0]["completed"], False)
+        self.assertEqual(list_body["items"][0]["priority"], "low")
 
     def _assert_stats(self, total: int, active: int, completed: int) -> None:
         status, body, content_type = self._request("GET", "/api/todos/stats")
@@ -258,30 +278,54 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(repeat_body, {"error": "not found"})
 
     def test_delete_completed_todos(self) -> None:
-        empty_status, empty_body, _ = self._request("DELETE", "/api/todos/completed")
+        empty_status, empty_body, empty_ct = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
         self.assertEqual(empty_status, 200)
+        self.assertEqual(empty_ct, "application/json")
         self.assertEqual(empty_body, {"deleted": 0})
 
         _, active, _ = self._request("POST", "/api/todos", payload={"title": "Active"})
         _, done_one, _ = self._request("POST", "/api/todos", payload={"title": "Done 1"})
         _, done_two, _ = self._request("POST", "/api/todos", payload={"title": "Done 2"})
 
-        self._request("PATCH", f"/api/todos/{done_one['id']}", payload={"completed": True})
-        self._request("PATCH", f"/api/todos/{done_two['id']}", payload={"completed": True})
-
-        clear_status, clear_body, _ = self._request("DELETE", "/api/todos/completed")
-        self.assertEqual(clear_status, 200)
-        self.assertEqual(clear_body, {"deleted": 2})
-
-        _, list_body, _ = self._request("GET", "/api/todos")
-        self.assertEqual([item["id"] for item in list_body["items"]], [active["id"]])
-
-        second_clear_status, second_clear_body, _ = self._request(
+        no_completed_status, no_completed_body, _ = self._request(
             "DELETE",
             "/api/todos/completed",
         )
-        self.assertEqual(second_clear_status, 200)
-        self.assertEqual(second_clear_body, {"deleted": 0})
+        self.assertEqual(no_completed_status, 200)
+        self.assertEqual(no_completed_body, {"deleted": 0})
+
+        self._request(
+            "PATCH",
+            f"/api/todos/{done_one['id']}",
+            payload={"completed": True},
+        )
+        self._request(
+            "PATCH",
+            f"/api/todos/{done_two['id']}",
+            payload={"completed": True},
+        )
+
+        del_status, del_body, del_ct = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(del_status, 200)
+        self.assertEqual(del_ct, "application/json")
+        self.assertEqual(del_body, {"deleted": 2})
+
+        _, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual([item["id"] for item in list_body["items"]], [active["id"]])
+        self.assertIs(list_body["items"][0]["completed"], False)
+
+        again_status, again_body, _ = self._request(
+            "DELETE",
+            "/api/todos/completed",
+        )
+        self.assertEqual(again_status, 200)
+        self.assertEqual(again_body, {"deleted": 0})
 
     def test_index_contains_clear_completed_button(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
@@ -300,6 +344,12 @@ class TodoApiTests(unittest.TestCase):
             ({}, None),
             ({"title": 123}, None),
             ({"title": "   "}, None),
+            ({"title": "Valid", "priority": "urgent"}, None),
+            ({"title": "Valid", "priority": "HIGH"}, None),
+            ({"title": "Valid", "priority": ""}, None),
+            ({"title": "Valid", "priority": None}, None),
+            ({"title": "Valid", "priority": 1}, None),
+            ({"title": "Valid", "priority": ["low"]}, None),
         ]
         for payload, raw_body in invalid_requests:
             status, body, _ = self._request(
@@ -325,6 +375,12 @@ class TodoApiTests(unittest.TestCase):
             ({"title": 42}, None),
             ({"completed": "true"}, None),
             ({"completed": 1}, None),
+            ({"priority": "urgent"}, None),
+            ({"priority": "LOW"}, None),
+            ({"priority": ""}, None),
+            ({"priority": None}, None),
+            ({"priority": 2}, None),
+            ({"priority": ["high"]}, None),
         ]
         for payload, raw_body in bad_payloads:
             status, body, _ = self._request(
@@ -375,6 +431,50 @@ class TodoApiTests(unittest.TestCase):
             status, body, _ = self._request(method, path, payload=payload)
             self.assertEqual(status, 404)
             self.assertEqual(body, {"error": "not found"})
+
+    def test_migrates_existing_todos_table_without_priority_column(self) -> None:
+        conn = sqlite3.connect(str(self._db_path))
+        try:
+            conn.execute(
+                """
+                CREATE TABLE todos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    completed INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT INTO todos (title, completed, created_at) VALUES (?, ?, ?)",
+                ("Legacy item", 0, "2026-01-01T00:00:00+00:00"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        list_status, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual(list_status, 200)
+        self.assertEqual(len(list_body["items"]), 1)
+        legacy = list_body["items"][0]
+        self.assertEqual(legacy["title"], "Legacy item")
+        self.assertEqual(legacy["priority"], "medium")
+
+        create_status, created, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "New high item", "priority": "high"},
+        )
+        self.assertEqual(create_status, 201)
+        self.assertEqual(created["priority"], "high")
+
+        patch_status, patched, _ = self._request(
+            "PATCH",
+            f"/api/todos/{legacy['id']}",
+            payload={"priority": "low"},
+        )
+        self.assertEqual(patch_status, 200)
+        self.assertEqual(patched["priority"], "low")
 
 
 if __name__ == "__main__":
