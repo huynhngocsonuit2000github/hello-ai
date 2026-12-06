@@ -146,6 +146,50 @@
       border-radius: 0.5rem;
     }
 
+    .todo-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid #e5e7eb;
+    }
+
+    .todo-summary {
+      font-size: 0.875rem;
+      color: #6b7280;
+    }
+
+    .clear-completed-btn {
+      flex: 0 0 auto;
+      padding: 0.5rem 0.875rem;
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #374151;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+      cursor: pointer;
+    }
+
+    .clear-completed-btn:hover:not(:disabled) {
+      color: #111827;
+      background-color: #f9fafb;
+      border-color: #9ca3af;
+    }
+
+    .clear-completed-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    .clear-completed-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     [hidden] {
       display: none !important;
     }
@@ -166,6 +210,15 @@
       }
 
       .todo-add-btn {
+        width: 100%;
+      }
+
+      .todo-footer {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .clear-completed-btn {
         width: 100%;
       }
     }
@@ -194,6 +247,16 @@
     <ul id="todo-list" class="todo-list" aria-label="Todo list" aria-live="polite"></ul>
 
     <p id="empty-state" class="empty-state">No todos yet. Add one above!</p>
+
+    <footer id="todo-footer" class="todo-footer">
+      <span id="completed-count" class="todo-summary">0 completed</span>
+      <button
+        id="clear-completed-btn"
+        class="clear-completed-btn"
+        type="button"
+        disabled
+      >Clear completed</button>
+    </footer>
   </main>
 
   <script>
@@ -204,6 +267,10 @@
       const list = document.getElementById("todo-list");
       const emptyState = document.getElementById("empty-state");
       const errorMessage = document.getElementById("error-message");
+      const completedCountEl = document.getElementById("completed-count");
+      const clearCompletedButton = document.getElementById("clear-completed-btn");
+
+      let hasCompletedTodos = false;
 
       function showError(message) {
         if (!message) {
@@ -220,7 +287,11 @@
         const todos = Array.isArray(items) ? items : [];
         emptyState.hidden = todos.length > 0;
 
+        let completedCount = 0;
         for (const todo of todos) {
+          if (todo && todo.completed) {
+            completedCount += 1;
+          }
           const item = document.createElement("li");
           item.className = todo.completed
             ? "todo-item todo-item--completed"
@@ -228,6 +299,10 @@
           item.textContent = todo.title || "";
           list.appendChild(item);
         }
+
+        hasCompletedTodos = completedCount > 0;
+        completedCountEl.textContent = `${completedCount} completed`;
+        clearCompletedButton.disabled = !hasCompletedTodos;
       }
 
       async function loadTodos() {
@@ -278,6 +353,37 @@
           showError(err instanceof Error ? err.message : "Failed to add todo.");
         } finally {
           addButton.disabled = false;
+        }
+      });
+
+      clearCompletedButton.addEventListener("click", async function () {
+        if (clearCompletedButton.disabled) {
+          return;
+        }
+
+        clearCompletedButton.disabled = true;
+        showError("");
+
+        try {
+          const response = await fetch("/api/todos/completed", {
+            method: "DELETE",
+            headers: { Accept: "application/json" }
+          });
+          let data = null;
+          const contentType = response.headers.get("Content-Type") || "";
+          if (response.status !== 204 && contentType.includes("application/json")) {
+            data = await response.json();
+          }
+          if (!response.ok) {
+            throw new Error((data && data.error) || "Failed to clear completed todos.");
+          }
+          await loadTodos();
+        } catch (err) {
+          showError(
+            err instanceof Error ? err.message : "Failed to clear completed todos."
+          );
+        } finally {
+          clearCompletedButton.disabled = !hasCompletedTodos;
         }
       });
 

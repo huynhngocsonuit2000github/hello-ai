@@ -327,6 +327,14 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(again_status, 200)
         self.assertEqual(again_body, {"deleted": 0})
 
+    def test_index_contains_clear_completed_button(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn("Clear completed", html)
+        self.assertIn("/api/todos/completed", html)
+
     def test_post_todo_400_cases(self) -> None:
         invalid_requests = [
             (None, None),

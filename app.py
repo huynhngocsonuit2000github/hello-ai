@@ -227,9 +227,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"deleted": True, "id": todo_id})
 
     def _handle_delete_completed_todos(self) -> None:
-        """Delete all completed todo items and return the count deleted."""
-        deleted = todo_store.delete_completed_todos()
-        self._send_json(200, {"deleted": deleted})
+        """Delete all completed todo items and return the deleted count."""
+        deleted_count = todo_store.delete_completed_todos()
+        self._send_json(200, {"deleted": deleted_count})
 
     def _handle_todo_stats(self) -> None:
         """Compute and return total, active, and completed todo counts."""
