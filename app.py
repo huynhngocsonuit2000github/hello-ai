@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 import todo_store
 
 _MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
-_INT_ID_RE = re.compile(r"-?\d+")
+_INT_ID_RE = re.compile(r"\d+")
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),

@@ -10,6 +10,16 @@
   let isSubmitting = false;
   const pendingTodoIds = new Set();
 
+  function isValidTodo(value) {
+    return (
+      Boolean(value) &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      value.id !== undefined &&
+      value.id !== null
+    );
+  }
+
   function showError(message) {
     statusMessage.textContent = message;
     statusMessage.className = "status-message is-error";
@@ -103,7 +113,7 @@
 
         todos = todos.map((entry) =>
           entry.id === todo.id
-            ? updated && typeof updated === "object"
+            ? isValidTodo(updated)
               ? updated
               : { ...entry, completed: nextCompleted }
             : entry
@@ -202,7 +212,7 @@
         body: JSON.stringify({ title }),
       });
 
-      if (created && typeof created === "object") {
+      if (isValidTodo(created)) {
         todos = [created, ...todos.filter((entry) => entry.id !== created.id)];
         renderTodos();
       } else {
