@@ -161,11 +161,6 @@
       border-left-color: #ef4444;
     }
 
-    .todo-item--completed .todo-title {
-      color: #6b7280;
-      text-decoration: line-through;
-    }
-
     .priority-badge {
       flex: 0 0 auto;
       display: inline-block;
@@ -205,10 +200,84 @@
       width: 100%;
     }
 
+    .todo-toggle {
+      flex: 0 0 auto;
+      width: 1rem;
+      height: 1rem;
+      accent-color: #2563eb;
+      cursor: pointer;
+    }
+
     .todo-title {
       flex: 1 1 auto;
       min-width: 0;
       cursor: text;
+    }
+
+    .todo-item--completed .todo-title {
+      color: #6b7280;
+      text-decoration: line-through;
+    }
+
+    .todo-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .todo-search {
+      flex: 1 1 12rem;
+      min-width: 0;
+      padding: 0.5rem 0.75rem;
+      font: inherit;
+      font-size: 0.9375rem;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+    }
+
+    .todo-search:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+      border-color: #2563eb;
+    }
+
+    .filter-group {
+      display: inline-flex;
+      gap: 0.25rem;
+      flex: 0 0 auto;
+    }
+
+    .filter-btn {
+      padding: 0.4375rem 0.75rem;
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #374151;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+      cursor: pointer;
+    }
+
+    .filter-btn:hover {
+      color: #111827;
+      background-color: #f9fafb;
+      border-color: #9ca3af;
+    }
+
+    .filter-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    .filter-btn.is-active {
+      color: #ffffff;
+      background-color: #2563eb;
+      border-color: #2563eb;
     }
 
     .todo-edit-btn {
@@ -411,11 +480,43 @@
       <button id="todo-add-btn" class="todo-add-btn" type="submit">Add</button>
     </form>
 
+    <div class="todo-controls">
+      <label for="todo-search" class="sr-only">Search todos</label>
+      <input
+        id="todo-search"
+        class="todo-search"
+        type="search"
+        name="search"
+        placeholder="Search todos (press /)"
+        aria-label="Search todos"
+      >
+      <div class="filter-group" role="group" aria-label="Filter todos">
+        <button
+          type="button"
+          class="filter-btn is-active"
+          data-filter="all"
+          aria-pressed="true"
+        >All</button>
+        <button
+          type="button"
+          class="filter-btn"
+          data-filter="active"
+          aria-pressed="false"
+        >Active</button>
+        <button
+          type="button"
+          class="filter-btn"
+          data-filter="completed"
+          aria-pressed="false"
+        >Completed</button>
+      </div>
+    </div>
+
     <p id="error-message" class="error-message" role="alert" hidden></p>
 
     <ul id="todo-list" class="todo-list" aria-label="Todo list" aria-live="polite"></ul>
 
-    <p id="empty-state" class="empty-state">No todos yet. Add one above!</p>
+    <p id="empty-state" class="empty-state" aria-live="polite">No todos yet. Add one above!</p>
 
     <footer id="todo-footer" class="todo-footer">
       <span id="completed-count" class="todo-summary">0 completed</span>
@@ -442,6 +543,8 @@
       const input = document.getElementById("todo-input");
       const prioritySelect = document.getElementById("todo-priority");
       const addButton = document.getElementById("todo-add-btn");
+      const searchInput = document.getElementById("todo-search");
+      const filterButtons = Array.from(document.querySelectorAll(".filter-btn"));
       const list = document.getElementById("todo-list");
       const emptyState = document.getElementById("empty-state");
       const errorMessage = document.getElementById("error-message");
@@ -455,8 +558,11 @@
         high: "High"
       };
 
+      let allTodos = [];
+      let activeFilter = "all";
       let hasTodos = false;
       let hasCompletedTodos = false;
+      let isSubmitting = false;
 
       function normalizePriority(rawPriority) {
         return Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, rawPriority)
@@ -474,6 +580,84 @@
         errorMessage.hidden = false;
       }
 
+      function isEditableTarget(target) {
+        if (!target || typeof target.tagName !== "string") {
+          return false;
+        }
+        if (target.isContentEditable) {
+          return true;
+        }
+        const tagName = target.tagName.toUpperCase();
+        if (tagName === "TEXTAREA" || tagName === "SELECT") {
+          return true;
+        }
+        if (tagName === "INPUT") {
+          const type = (target.getAttribute("type") || "text").toLowerCase();
+          return (
+            type !== "checkbox" &&
+            type !== "radio" &&
+            type !== "button" &&
+            type !== "submit" &&
+            type !== "reset"
+          );
+        }
+        return (
+          typeof target.closest === "function" &&
+          Boolean(target.closest("[contenteditable=''], [contenteditable='true']"))
+        );
+      }
+
+      function getFilteredTodos(todos) {
+        const query = searchInput.value.trim().toLowerCase();
+        return todos.filter(function (todo) {
+          const isCompleted = Boolean(todo && todo.completed);
+          if (activeFilter === "active" && isCompleted) {
+            return false;
+          }
+          if (activeFilter === "completed" && !isCompleted) {
+            return false;
+          }
+          if (query) {
+            const title = String((todo && todo.title) || "").toLowerCase();
+            if (!title.includes(query)) {
+              return false;
+            }
+          }
+          return true;
+        });
+      }
+
+      function getEmptyStateMessage(totalCount, filteredCount) {
+        if (filteredCount > 0) {
+          return "";
+        }
+        if (totalCount === 0) {
+          return "No todos yet. Add one above!";
+        }
+        const rawQuery = searchInput.value.trim();
+        if (rawQuery && activeFilter !== "all") {
+          return `No ${activeFilter} todos match "${rawQuery}". Clear the search or switch filters to see other todos.`;
+        }
+        if (rawQuery) {
+          return `No todos match "${rawQuery}". Try a different search or clear it.`;
+        }
+        if (activeFilter === "active") {
+          return "No active todos. Switch to All to see completed todos.";
+        }
+        if (activeFilter === "completed") {
+          return "No completed todos yet. Switch to All to see active todos.";
+        }
+        return "No todos match the current filter.";
+      }
+
+      function updateFilterButtons() {
+        for (const button of filterButtons) {
+          const isSelected = button.dataset.filter === activeFilter;
+          button.classList.toggle("is-active", isSelected);
+          button.setAttribute("aria-pressed", String(isSelected));
+        }
+      }
+
       function createTodoItemElement(todo) {
         const item = document.createElement("li");
         item.dataset.todoId = String(todo.id);
@@ -488,6 +672,47 @@
 
           const row = document.createElement("div");
           row.className = "todo-item-row";
+
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.className = "todo-toggle";
+          checkbox.checked = Boolean(todo.completed);
+          checkbox.setAttribute(
+            "aria-label",
+            `Mark "${todo.title || ""}" as ${todo.completed ? "active" : "completed"}`
+          );
+          checkbox.addEventListener("change", async function () {
+            checkbox.disabled = true;
+            showError("");
+            try {
+              const response = await fetch(
+                `/api/todos/${encodeURIComponent(String(todo.id))}`,
+                {
+                  method: "PATCH",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json"
+                  },
+                  body: JSON.stringify({ completed: checkbox.checked })
+                }
+              );
+              let data = null;
+              const contentType = response.headers.get("Content-Type") || "";
+              if (contentType.includes("application/json")) {
+                data = await response.json();
+              }
+              if (!response.ok) {
+                throw new Error((data && data.error) || "Failed to update todo.");
+              }
+              await loadTodos();
+            } catch (err) {
+              checkbox.checked = Boolean(todo.completed);
+              checkbox.disabled = false;
+              showError(
+                err instanceof Error ? err.message : "Failed to update todo."
+              );
+            }
+          });
 
           const titleSpan = document.createElement("span");
           titleSpan.className = "todo-title";
@@ -505,6 +730,7 @@
           editButton.textContent = "Edit";
           editButton.addEventListener("click", enterEditMode);
 
+          row.appendChild(checkbox);
           row.appendChild(titleSpan);
           row.appendChild(badgeEl);
           row.appendChild(editButton);
@@ -614,7 +840,11 @@
               }
 
               isClosed = true;
-              renderViewMode();
+              if (getFilteredTodos([todo]).length === 0) {
+                renderTodos();
+              } else {
+                renderViewMode();
+              }
             } catch (err) {
               isSaving = false;
               editInput.disabled = false;
@@ -664,10 +894,10 @@
         return item;
       }
 
-      function renderTodos(items) {
+      function renderTodos() {
         list.textContent = "";
-        const todos = Array.isArray(items) ? items : [];
-        emptyState.hidden = todos.length > 0;
+        const todos = Array.isArray(allTodos) ? allTodos : [];
+        const filteredTodos = getFilteredTodos(todos);
 
         let completedCount = 0;
         for (const todo of todos) {
@@ -676,6 +906,16 @@
           }
           if (todo.completed) {
             completedCount += 1;
+          }
+        }
+
+        const emptyMessage = getEmptyStateMessage(todos.length, filteredTodos.length);
+        emptyState.textContent = emptyMessage;
+        emptyState.hidden = filteredTodos.length > 0;
+
+        for (const todo of filteredTodos) {
+          if (!todo) {
+            continue;
           }
           list.appendChild(createTodoItemElement(todo));
         }
@@ -697,14 +937,17 @@
           }
           const data = await response.json();
           showError("");
-          renderTodos(data.items);
+          allTodos = Array.isArray(data.items) ? data.items : [];
+          renderTodos();
         } catch (err) {
           showError(err instanceof Error ? err.message : "Failed to load todos.");
         }
       }
 
-      form.addEventListener("submit", async function (event) {
-        event.preventDefault();
+      async function submitTodo() {
+        if (isSubmitting) {
+          return;
+        }
         const title = input.value.trim();
         if (!title) {
           showError("Please enter a todo title.");
@@ -712,6 +955,7 @@
           return;
         }
 
+        isSubmitting = true;
         addButton.disabled = true;
         showError("");
 
@@ -737,8 +981,64 @@
         } catch (err) {
           showError(err instanceof Error ? err.message : "Failed to add todo.");
         } finally {
+          isSubmitting = false;
           addButton.disabled = false;
         }
+      }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        submitTodo();
+      });
+
+      input.addEventListener("keydown", function (event) {
+        if (
+          event.key === "Enter" &&
+          !event.isComposing &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          event.preventDefault();
+          submitTodo();
+        }
+      });
+
+      searchInput.addEventListener("input", function () {
+        renderTodos();
+      });
+
+      for (const button of filterButtons) {
+        button.addEventListener("click", function () {
+          const nextFilter = button.dataset.filter || "all";
+          if (nextFilter === activeFilter) {
+            return;
+          }
+          activeFilter = nextFilter;
+          updateFilterButtons();
+          renderTodos();
+        });
+      }
+
+      document.addEventListener("keydown", function (event) {
+        if (
+          event.key !== "/" ||
+          event.isComposing ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        if (
+          isEditableTarget(event.target) ||
+          isEditableTarget(document.activeElement)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        searchInput.focus();
       });
 
       async function runTodoAction(button, url, method, fallbackError, getDisabled) {

@@ -388,6 +388,20 @@ class TodoApiTests(unittest.TestCase):
         self.assertIn("Toggle all", html)
         self.assertIn("/api/todos/toggle-all", html)
 
+    def test_index_contains_keyboard_shortcuts_and_empty_filter_state(self) -> None:
+        with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+
+        self.assertIn('id="todo-search"', html)
+        self.assertIn('data-filter="all"', html)
+        self.assertIn('data-filter="active"', html)
+        self.assertIn('data-filter="completed"', html)
+        self.assertIn('id="empty-state"', html)
+        self.assertIn('event.key !== "/"', html)
+        self.assertIn('event.key === "Enter"', html)
+        self.assertIn("getEmptyStateMessage", html)
+
     def test_index_contains_priority_selector_and_badges(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
