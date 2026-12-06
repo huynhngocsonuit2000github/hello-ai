@@ -1,0 +1,279 @@
+"""Automated HTTP API tests for the Todo application."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+from typing import Any, Dict, Optional, Tuple
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+import app
+import todo_store
+
+
+class _QuietTodoRequestHandler(app.TodoRequestHandler):
+    """TodoRequestHandler variant that suppresses HTTP request log output."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+class TodoApiTests(unittest.TestCase):
+    """Integration tests for GET /health and /api/todos CRUD endpoints."""
+
+    def setUp(self) -> None:
+        self._temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp_dir.cleanup)
+
+        self._previous_db_path = os.environ.get(todo_store.DB_PATH_ENV_VAR)
+        self._db_path = Path(self._temp_dir.name) / "test_todos.db"
+        os.environ[todo_store.DB_PATH_ENV_VAR] = str(self._db_path)
+        self.addCleanup(self._restore_db_env)
+
+        self._server = app.TodoHTTPServer(("127.0.0.1", 0), _QuietTodoRequestHandler)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        self._thread.start()
+        self.addCleanup(self._stop_server)
+
+        host, port = self._server.server_address
+        self._base_url = f"http://{host}:{port}"
+
+    def _restore_db_env(self) -> None:
+        if self._previous_db_path is None:
+            os.environ.pop(todo_store.DB_PATH_ENV_VAR, None)
+        else:
+            os.environ[todo_store.DB_PATH_ENV_VAR] = self._previous_db_path
+
+    def _stop_server(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: Any = None,
+        raw_body: Optional[bytes] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> Tuple[int, Dict[str, Any], str]:
+        url = f"{self._base_url}{path}"
+        req_headers = dict(headers or {})
+        data: Optional[bytes] = raw_body
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json")
+
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers=req_headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                body_text = resp.read().decode("utf-8")
+                content_type = resp.headers.get("Content-Type", "")
+                return resp.status, json.loads(body_text), content_type
+        except urllib.error.HTTPError as err:
+            try:
+                body_text = err.read().decode("utf-8")
+                content_type = err.headers.get("Content-Type", "")
+                return err.code, json.loads(body_text), content_type
+            finally:
+                err.close()
+
+    def test_health_endpoint(self) -> None:
+        status, body, content_type = self._request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(body, {"status": "ok"})
+
+    def test_list_todos_empty_with_temp_db(self) -> None:
+        status, body, content_type = self._request("GET", "/api/todos")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(body, {"items": []})
+        self.assertTrue(self._db_path.exists())
+
+    def test_create_and_list_todos(self) -> None:
+        status1, created1, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "  Buy milk  "},
+        )
+        self.assertEqual(status1, 201)
+        self.assertIsInstance(created1["id"], int)
+        self.assertEqual(created1["title"], "Buy milk")
+        self.assertIs(created1["completed"], False)
+        self.assertIsInstance(created1["created_at"], str)
+
+        status2, created2, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "Write tests"},
+        )
+        self.assertEqual(status2, 201)
+        self.assertGreater(created2["id"], created1["id"])
+
+        list_status, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual(list_status, 200)
+        self.assertEqual(
+            [item["id"] for item in list_body["items"]],
+            [created2["id"], created1["id"]],
+        )
+
+    def test_patch_todo_updates_title_and_completed(self) -> None:
+        status, created, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "Initial task"},
+        )
+        self.assertEqual(status, 201)
+        todo_id = created["id"]
+
+        patch_status, patched, _ = self._request(
+            "PATCH",
+            f"/api/todos/{todo_id}",
+            payload={"completed": True},
+        )
+        self.assertEqual(patch_status, 200)
+        self.assertEqual(patched["id"], todo_id)
+        self.assertEqual(patched["title"], "Initial task")
+        self.assertIs(patched["completed"], True)
+
+        patch_status2, patched2, _ = self._request(
+            "PATCH",
+            f"/api/todos/{todo_id}",
+            payload={"title": "  Updated task  ", "completed": False},
+        )
+        self.assertEqual(patch_status2, 200)
+        self.assertEqual(patched2["title"], "Updated task")
+        self.assertIs(patched2["completed"], False)
+
+        _, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual(len(list_body["items"]), 1)
+        self.assertEqual(list_body["items"][0]["title"], "Updated task")
+        self.assertIs(list_body["items"][0]["completed"], False)
+
+    def test_delete_todo(self) -> None:
+        _, first, _ = self._request("POST", "/api/todos", payload={"title": "First"})
+        _, second, _ = self._request("POST", "/api/todos", payload={"title": "Second"})
+
+        del_status, del_body, _ = self._request(
+            "DELETE",
+            f"/api/todos/{first['id']}",
+        )
+        self.assertEqual(del_status, 200)
+        self.assertEqual(del_body, {"deleted": True, "id": first["id"]})
+
+        _, list_body, _ = self._request("GET", "/api/todos")
+        self.assertEqual([item["id"] for item in list_body["items"]], [second["id"]])
+
+        repeat_status, repeat_body, _ = self._request(
+            "DELETE",
+            f"/api/todos/{first['id']}",
+        )
+        self.assertEqual(repeat_status, 404)
+        self.assertEqual(repeat_body, {"error": "not found"})
+
+    def test_post_todo_400_cases(self) -> None:
+        invalid_requests = [
+            (None, None),
+            (None, b""),
+            (None, b"{not valid json"),
+            (None, b"[]"),
+            ({}, None),
+            ({"title": 123}, None),
+            ({"title": "   "}, None),
+        ]
+        for payload, raw_body in invalid_requests:
+            status, body, _ = self._request(
+                "POST",
+                "/api/todos",
+                payload=payload,
+                raw_body=raw_body,
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("error", body)
+
+    def test_patch_todo_400_and_404_cases(self) -> None:
+        _, created, _ = self._request("POST", "/api/todos", payload={"title": "Task"})
+        todo_id = created["id"]
+
+        bad_payloads = [
+            (None, b""),
+            (None, b"{invalid"),
+            (None, b"[]"),
+            ({}, None),
+            ({"title": ""}, None),
+            ({"title": "   "}, None),
+            ({"title": 42}, None),
+            ({"completed": "true"}, None),
+            ({"completed": 1}, None),
+        ]
+        for payload, raw_body in bad_payloads:
+            status, body, _ = self._request(
+                "PATCH",
+                f"/api/todos/{todo_id}",
+                payload=payload,
+                raw_body=raw_body,
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("error", body)
+
+        for bad_id in ("abc", "0", "-5"):
+            status, body, _ = self._request(
+                "PATCH",
+                f"/api/todos/{bad_id}",
+                payload={"completed": True},
+            )
+            self.assertEqual(status, 400)
+            self.assertIn("error", body)
+
+        for missing_path in ("/api/todos/999999", "/api/todos", "/api/todos/1/extra"):
+            status, body, _ = self._request(
+                "PATCH",
+                missing_path,
+                payload={"completed": True},
+            )
+            self.assertEqual(status, 404)
+            self.assertEqual(body, {"error": "not found"})
+
+    def test_delete_todo_400_and_404_cases(self) -> None:
+        for bad_id in ("abc", "0", "-1"):
+            status, body, _ = self._request("DELETE", f"/api/todos/{bad_id}")
+            self.assertEqual(status, 400)
+            self.assertIn("error", body)
+
+        for missing_path in ("/api/todos/999999", "/api/todos", "/api/todos/1/extra"):
+            status, body, _ = self._request("DELETE", missing_path)
+            self.assertEqual(status, 404)
+            self.assertEqual(body, {"error": "not found"})
+
+    def test_unknown_routes_return_404(self) -> None:
+        for method, path, payload in (
+            ("GET", "/unknown", None),
+            ("GET", "/api/todos/1", None),
+            ("POST", "/unknown", {"title": "x"}),
+            ("POST", "/api/todos/1", {"title": "x"}),
+        ):
+            status, body, _ = self._request(method, path, payload=payload)
+            self.assertEqual(status, 404)
+            self.assertEqual(body, {"error": "not found"})
+
+
+if __name__ == "__main__":
+    unittest.main()

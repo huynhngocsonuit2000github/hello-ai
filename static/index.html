@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+      color: #111827;
+      background-color: #f3f4f6;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 36rem;
+      margin: 0 auto;
+      padding: 1.5rem;
+      background-color: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    h1 {
+      margin: 0 0 1rem;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .todo-form {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .todo-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0.625rem 0.75rem;
+      font: inherit;
+      font-size: 1rem;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 0.5rem;
+    }
+
+    .todo-input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+      border-color: #2563eb;
+    }
+
+    .todo-add-btn {
+      flex: 0 0 auto;
+      padding: 0.625rem 1rem;
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #ffffff;
+      background-color: #2563eb;
+      border: 1px solid #2563eb;
+      border-radius: 0.5rem;
+      cursor: pointer;
+    }
+
+    .todo-add-btn:hover {
+      background-color: #1d4ed8;
+      border-color: #1d4ed8;
+    }
+
+    .todo-add-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    .todo-add-btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .error-message {
+      margin: 0 0 1rem;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.875rem;
+      color: #991b1b;
+      background-color: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 0.5rem;
+    }
+
+    .todo-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .todo-item {
+      padding: 0.75rem 0.875rem;
+      background-color: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 0.5rem;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .todo-item--completed {
+      color: #6b7280;
+      text-decoration: line-through;
+    }
+
+    .empty-state {
+      margin: 0.75rem 0 0;
+      padding: 1.25rem 0.75rem;
+      text-align: center;
+      font-size: 0.9375rem;
+      color: #6b7280;
+      border: 1px dashed #d1d5db;
+      border-radius: 0.5rem;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 1rem 0.75rem;
+      }
+
+      .container {
+        padding: 1.125rem;
+      }
+    }
+
+    @media (max-width: 340px) {
+      .todo-form {
+        flex-direction: column;
+      }
+
+      .todo-add-btn {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Todo</h1>
+
+    <form id="todo-form" class="todo-form" autocomplete="off">
+      <label for="todo-input" class="sr-only">New todo</label>
+      <input
+        id="todo-input"
+        class="todo-input"
+        type="text"
+        name="title"
+        placeholder="What needs to be done?"
+        aria-label="New todo"
+        required
+      >
+      <button id="todo-add-btn" class="todo-add-btn" type="submit">Add</button>
+    </form>
+
+    <p id="error-message" class="error-message" role="alert" hidden></p>
+
+    <ul id="todo-list" class="todo-list" aria-label="Todo list" aria-live="polite"></ul>
+
+    <p id="empty-state" class="empty-state">No todos yet. Add one above!</p>
+  </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById("todo-form");
+      const input = document.getElementById("todo-input");
+      const addButton = document.getElementById("todo-add-btn");
+      const list = document.getElementById("todo-list");
+      const emptyState = document.getElementById("empty-state");
+      const errorMessage = document.getElementById("error-message");
+
+      function showError(message) {
+        if (!message) {
+          errorMessage.textContent = "";
+          errorMessage.hidden = true;
+          return;
+        }
+        errorMessage.textContent = message;
+        errorMessage.hidden = false;
+      }
+
+      function renderTodos(items) {
+        list.textContent = "";
+        const todos = Array.isArray(items) ? items : [];
+        emptyState.hidden = todos.length > 0;
+
+        for (const todo of todos) {
+          const item = document.createElement("li");
+          item.className = todo.completed
+            ? "todo-item todo-item--completed"
+            : "todo-item";
+          item.textContent = todo.title || "";
+          list.appendChild(item);
+        }
+      }
+
+      async function loadTodos() {
+        try {
+          const response = await fetch("/api/todos", {
+            headers: { Accept: "application/json" }
+          });
+          if (!response.ok) {
+            throw new Error("Failed to load todos.");
+          }
+          const data = await response.json();
+          showError("");
+          renderTodos(data.items);
+        } catch (err) {
+          showError(err instanceof Error ? err.message : "Failed to load todos.");
+        }
+      }
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const title = input.value.trim();
+        if (!title) {
+          showError("Please enter a todo title.");
+          input.focus();
+          return;
+        }
+
+        addButton.disabled = true;
+        showError("");
+
+        try {
+          const response = await fetch("/api/todos", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json"
+            },
+            body: JSON.stringify({ title })
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.error || "Failed to add todo.");
+          }
+          input.value = "";
+          await loadTodos();
+          input.focus();
+        } catch (err) {
+          showError(err instanceof Error ? err.message : "Failed to add todo.");
+        } finally {
+          addButton.disabled = false;
+        }
+      });
+
+      loadTodos();
+    })();
+  </script>
+</body>
+</html>
