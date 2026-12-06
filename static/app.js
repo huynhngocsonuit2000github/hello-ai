@@ -7,6 +7,8 @@
   const todoList = document.getElementById("todo-list");
 
   let todos = [];
+  let isSubmitting = false;
+  const pendingTodoIds = new Set();
 
   function showError(message) {
     statusMessage.textContent = message;
@@ -53,6 +55,9 @@
   }
 
   function createTodoElement(todo) {
+    const titleText = typeof todo.title === "string" ? todo.title : "";
+    const isPending = pendingTodoIds.has(todo.id);
+
     const item = document.createElement("li");
     item.className = todo.completed ? "todo-item is-completed" : "todo-item";
     item.dataset.todoId = String(todo.id);
@@ -61,20 +66,29 @@
     checkbox.type = "checkbox";
     checkbox.className = "todo-checkbox";
     checkbox.checked = Boolean(todo.completed);
-    checkbox.setAttribute("aria-label", `Toggle ${todo.title}`);
+    checkbox.disabled = isPending;
+    checkbox.setAttribute("aria-label", `Toggle ${titleText}`);
 
     const title = document.createElement("span");
     title.className = "todo-title";
-    title.textContent = todo.title;
+    title.textContent = titleText;
 
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "todo-delete";
     deleteButton.textContent = "Delete";
+    deleteButton.disabled = isPending;
 
     checkbox.addEventListener("change", async () => {
+      if (pendingTodoIds.has(todo.id)) {
+        checkbox.checked = Boolean(todo.completed);
+        return;
+      }
+
       const nextCompleted = checkbox.checked;
+      pendingTodoIds.add(todo.id);
       checkbox.disabled = true;
+      deleteButton.disabled = true;
       clearStatus();
 
       try {
@@ -94,16 +108,28 @@
               : { ...entry, completed: nextCompleted }
             : entry
         );
+        pendingTodoIds.delete(todo.id);
         renderTodos();
       } catch (err) {
-        checkbox.checked = !nextCompleted;
+        pendingTodoIds.delete(todo.id);
+        if (checkbox.isConnected) {
+          checkbox.checked = !nextCompleted;
+          checkbox.disabled = false;
+          deleteButton.disabled = false;
+        } else {
+          renderTodos();
+        }
         showError(err.message || "Failed to update todo.");
-      } finally {
-        checkbox.disabled = false;
       }
     });
 
     deleteButton.addEventListener("click", async () => {
+      if (pendingTodoIds.has(todo.id)) {
+        return;
+      }
+
+      pendingTodoIds.add(todo.id);
+      checkbox.disabled = true;
       deleteButton.disabled = true;
       clearStatus();
 
@@ -113,9 +139,16 @@
         });
 
         todos = todos.filter((entry) => entry.id !== todo.id);
+        pendingTodoIds.delete(todo.id);
         renderTodos();
       } catch (err) {
-        deleteButton.disabled = false;
+        pendingTodoIds.delete(todo.id);
+        if (deleteButton.isConnected) {
+          checkbox.disabled = false;
+          deleteButton.disabled = false;
+        } else {
+          renderTodos();
+        }
         showError(err.message || "Failed to delete todo.");
       }
     });
@@ -152,9 +185,14 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+
     clearStatus();
 
     const title = input.value;
+    isSubmitting = true;
     submitButton.disabled = true;
 
     try {
@@ -166,16 +204,17 @@
 
       if (created && typeof created === "object") {
         todos = [created, ...todos.filter((entry) => entry.id !== created.id)];
+        renderTodos();
       } else {
         await loadTodos();
       }
 
       input.value = "";
       input.focus();
-      renderTodos();
     } catch (err) {
       showError(err.message || "Failed to create todo.");
     } finally {
+      isSubmitting = false;
       submitButton.disabled = false;
     }
   });
