@@ -264,6 +264,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/version":
             self._send_json(200, {"version": "1.0.0"})
             return
+        if path == "/api/time":
+            self._send_json(200, {"utc": datetime.now(timezone.utc).isoformat()})
+            return
         if path == "/api/todos":
             query_params = parse_qs(parsed_url.query, keep_blank_values=True)
             search_query = query_params.get("q", [None])[0]
