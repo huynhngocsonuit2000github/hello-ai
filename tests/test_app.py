@@ -183,6 +183,74 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(list_body["items"][0]["title"], "Updated task")
         self.assertIs(list_body["items"][0]["completed"], False)
 
+    def _assert_stats(self, total: int, active: int, completed: int) -> None:
+        status, body, content_type = self._request("GET", "/api/todos/stats")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(
+            body,
+            {"total": total, "active": active, "completed": completed},
+        )
+
+    def test_todo_stats_empty_with_temp_db(self) -> None:
+        self._assert_stats(0, 0, 0)
+        self.assertTrue(self._db_path.exists())
+
+    def test_todo_stats_tracks_create_toggle_and_delete(self) -> None:
+        status1, first, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "First task"},
+        )
+        self.assertEqual(status1, 201)
+        self._assert_stats(1, 1, 0)
+
+        status2, second, _ = self._request(
+            "POST",
+            "/api/todos",
+            payload={"title": "Second task"},
+        )
+        self.assertEqual(status2, 201)
+        self._assert_stats(2, 2, 0)
+
+        patch_status1, _, _ = self._request(
+            "PATCH",
+            f"/api/todos/{first['id']}",
+            payload={"completed": True},
+        )
+        self.assertEqual(patch_status1, 200)
+        self._assert_stats(2, 1, 1)
+
+        patch_status2, _, _ = self._request(
+            "PATCH",
+            f"/api/todos/{second['id']}",
+            payload={"completed": True},
+        )
+        self.assertEqual(patch_status2, 200)
+        self._assert_stats(2, 0, 2)
+
+        patch_status3, _, _ = self._request(
+            "PATCH",
+            f"/api/todos/{first['id']}",
+            payload={"completed": False},
+        )
+        self.assertEqual(patch_status3, 200)
+        self._assert_stats(2, 1, 1)
+
+        del_status1, _, _ = self._request(
+            "DELETE",
+            f"/api/todos/{second['id']}",
+        )
+        self.assertEqual(del_status1, 200)
+        self._assert_stats(1, 1, 0)
+
+        del_status2, _, _ = self._request(
+            "DELETE",
+            f"/api/todos/{first['id']}",
+        )
+        self.assertEqual(del_status2, 200)
+        self._assert_stats(0, 0, 0)
+
     def test_delete_todo(self) -> None:
         _, first, _ = self._request("POST", "/api/todos", payload={"title": "First"})
         _, second, _ = self._request("POST", "/api/todos", payload={"title": "Second"})
