@@ -111,6 +111,19 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         return payload, None
 
+    def _validate_priority(self, raw_priority: Any) -> Optional[str]:
+        """Validate a priority value, sending a 400 JSON error if invalid."""
+        if (
+            not isinstance(raw_priority, str)
+            or raw_priority not in todo_store.VALID_PRIORITIES
+        ):
+            self._send_json(
+                400,
+                {"error": "priority must be one of: low, medium, high"},
+            )
+            return None
+        return raw_priority
+
     def _handle_create_todo(self) -> None:
         """Validate input and create a new todo item."""
         payload, error = self._read_json_body()
@@ -123,7 +136,14 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "title is required"})
             return
 
-        todo = todo_store.create_todo(title)
+        priority = todo_store.DEFAULT_PRIORITY
+        if "priority" in payload:
+            validated_priority = self._validate_priority(payload["priority"])
+            if validated_priority is None:
+                return
+            priority = validated_priority
+
+        todo = todo_store.create_todo(title, priority=priority)
         self._send_json(201, todo)
 
     def _extract_todo_id(self, path: str) -> Optional[int]:
@@ -158,8 +178,12 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
 
         has_title = "title" in payload
         has_completed = "completed" in payload
-        if not has_title and not has_completed:
-            self._send_json(400, {"error": "at least one of title or completed is required"})
+        has_priority = "priority" in payload
+        if not has_title and not has_completed and not has_priority:
+            self._send_json(
+                400,
+                {"error": "at least one of title, completed, or priority is required"},
+            )
             return
 
         title: Optional[str] = None
@@ -177,7 +201,18 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
                 return
             completed = raw_completed
 
-        todo = todo_store.update_todo(todo_id, title=title, completed=completed)
+        priority: Optional[str] = None
+        if has_priority:
+            priority = self._validate_priority(payload["priority"])
+            if priority is None:
+                return
+
+        todo = todo_store.update_todo(
+            todo_id,
+            title=title,
+            completed=completed,
+            priority=priority,
+        )
         if todo is None:
             self._send_json(404, {"error": "not found"})
             return
@@ -190,6 +225,11 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
             return
         self._send_json(200, {"deleted": True, "id": todo_id})
+
+    def _handle_delete_completed_todos(self) -> None:
+        """Delete all completed todo items and return the deleted count."""
+        deleted_count = todo_store.delete_completed_todos()
+        self._send_json(200, {"deleted": deleted_count})
 
     def _handle_todo_stats(self) -> None:
         """Compute and return total, active, and completed todo counts."""
@@ -251,6 +291,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         """Handle DELETE requests."""
         path = urlparse(self.path).path
+        if path == "/api/todos/completed":
+            self._handle_delete_completed_todos()
+            return
         todo_id = self._extract_todo_id(path)
         if todo_id is None:
             return
