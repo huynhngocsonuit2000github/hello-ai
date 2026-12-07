@@ -261,6 +261,9 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if path == "/ping":
+            self._send_json(200, {"pong": True})
+            return
         if path == "/robots.txt":
             self._send_bytes(
                 200,

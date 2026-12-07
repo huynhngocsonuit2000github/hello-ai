@@ -23,6 +23,7 @@ TODO_DB_PATH=/tmp/todos.db python app.py
 ### Endpoints
 
 - `GET /health` — returns `200` with `{"status":"ok"}`
+- `GET /ping` — returns `200` with `{"pong":true}`
 - `GET /version` — returns `200` with `{"version":"1.0.0"}`
 - `GET /api/todos` — returns `200` with `{"items":[...]}` ordered newest first
 - `GET /api/todos/stats` — returns `200` with `{"total":N,"active":A,"completed":C}`

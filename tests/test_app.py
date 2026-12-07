@@ -102,6 +102,17 @@ class TodoApiTests(unittest.TestCase):
         self.assertEqual(content_type, "application/json")
         self.assertEqual(body, {"status": "ok"})
 
+    def test_ping_endpoint(self) -> None:
+        status, body, content_type = self._request("GET", "/ping")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(body, {"pong": True})
+
+        post_status, post_body, post_content_type = self._request("POST", "/ping")
+        self.assertEqual(post_status, 404)
+        self.assertEqual(post_content_type, "application/json")
+        self.assertEqual(post_body, {"error": "not found"})
+
     def test_robots_txt_endpoint(self) -> None:
         with urllib.request.urlopen(f"{self._base_url}/robots.txt", timeout=5) as resp:
             status = resp.status
