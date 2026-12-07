@@ -264,6 +264,16 @@ class TodoRequestHandler(BaseHTTPRequestHandler):
         if path == "/ping":
             self._send_json(200, {"pong": True})
             return
+        if path == "/robots.txt":
+            self._send_bytes(
+                200,
+                "text/plain; charset=utf-8",
+                b"User-agent: *\nDisallow:\n",
+            )
+            return
+        if path == "/version":
+            self._send_json(200, {"version": "1.0.0"})
+            return
         if path == "/api/time":
             self._send_json(200, {"utc": datetime.now(timezone.utc).isoformat()})
             return
